@@ -76,12 +76,12 @@ class SmartReporterError(AIClientError):
 # ==================== SHARED API HELPERS (delegated to ai_client) ====================
 
 def _call_claude(system_prompt, user_prompt, model=None, max_tokens=4000,
-                 temperature=0.3, timeout=60, skip_preamble=False):
+                 temperature=0.3, timeout=60, skip_preamble=False, cache_system=False):
     """Wrapper that raises SmartReporterError instead of AIClientError."""
     return _call_claude_raw(system_prompt, user_prompt, model=model,
                             max_tokens=max_tokens, temperature=temperature,
                             timeout=timeout, error_class=SmartReporterError,
-                            skip_preamble=skip_preamble)
+                            skip_preamble=skip_preamble, cache_system=cache_system)
 
 
 def _parse_json_response(text):
@@ -2136,6 +2136,9 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
         # 90s was cutting off legitimate long generations. Vercel maxDuration
         # is 300s, so this leaves headroom for peer review + response handling.
         timeout=240,
+        # The CBCT system prompt is long and identical for every user/case
+        # (case-specific frameworks live in the user message), so cache it.
+        cache_system=effective_cbct,
     )
     _truncated = getattr(_call_claude_raw, 'last_stop_reason', '') == 'max_tokens'
     _elapsed = _time.monotonic() - _t0
@@ -2151,6 +2154,7 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
             max_tokens=16000,
             temperature=_temperature,
             timeout=max(60, int(200 - _elapsed)),
+            cache_system=effective_cbct,
         )
         _truncated = getattr(_call_claude_raw, 'last_stop_reason', '') == 'max_tokens'
 

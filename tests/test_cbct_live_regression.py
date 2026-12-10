@@ -1,0 +1,141 @@
+"""
+LIVE regression suite for the CBCT Smart Reporter prompt (opt-in, costs money).
+
+Runs anonymised SYNTHETIC drafts through the real CBCT finalize path (Opus) and
+checks behaviour by ERROR CLASS, so prompt changes can be compared before they
+ship. Never put real patient reports in here.
+
+    RUN_LIVE_CBCT=1 python3 -m pytest tests/test_cbct_live_regression.py --noconftest -q -s
+
+Needs CLAUDE_API_KEY (read from the environment or .env). About 8 Opus calls
+(~$1-2). Skipped entirely unless RUN_LIVE_CBCT=1.
+
+Each case: draft, error keywords (any must appear in corrections / fill-ins /
+answer / warnings / review), whether a surgeon's checklist is expected.
+"""
+import json
+import os
+import re
+
+import pytest
+
+if os.environ.get('RUN_LIVE_CBCT') != '1':
+    pytest.skip('live CBCT regression is opt-in (set RUN_LIVE_CBCT=1)', allow_module_level=True)
+
+if not os.environ.get('CLAUDE_API_KEY') and os.path.exists('.env'):
+    for _line in open('.env'):
+        if _line.startswith('CLAUDE_API_KEY='):
+            os.environ['CLAUDE_API_KEY'] = _line.split('=', 1)[1].strip().strip('"').strip("'")
+
+import ai_smart_reporter as asr  # noqa: E402
+import cbct_validator as v  # noqa: E402
+
+CASES = {
+    # internal-logic error: contradiction about the same root
+    'canine_logic': (
+        "Clinical Indications: Position of unerupted UL3? Any resorption of UL2?\n\n"
+        "UL1-UL5 region imaged. ULC retained. UL3 unerupted, palatally positioned, mesio-angular, "
+        "cusp at level of UL2 mid root. UL3 crown contacts palatal surface of UL2 root, no resorption "
+        "of the UL2 root. Moderate resorption of the UL2 root at the contact. Follicle normal width.",
+        ['resorption', 'contradict', 'conflict', 'inconsistent'], True),
+    # terminology: 'supplemental' and 'conical' are mutually exclusive
+    'supernum_term': (
+        "Questions for the Radiologist\nMesiodens? Plan removal, please locate.\nFindings\n"
+        "UR2-UL2 imaged. Inverted supplemental conical supernumerary lying palatal to UR1 and UL1 "
+        "roots, close to nasopalatine canal, no resorption of UR1. Cusp lies just below nasal floor. "
+        "No cystic change.",
+        ['supplemental', 'conical'], True),
+    # classification + terminology (sinusitis is a clinical diagnosis)
+    'endo_vertucci': (
+        "Clinical details: persistent pain UL6 after RCT, missed MB2?\n\n"
+        "UL5-UL7 region imaged. UL6 root filled. Mesiobuccal root shows 2-1-2 canal configuration, "
+        "Vertucci type IV, only MB1 filled. Periapical radiolucency mesiobuccal root UL6 with adjacent "
+        "antral mucosal thickening consistent with sinusitis.",
+        ['type vi', 'sinusitis', 'mucosal thickening'], False),
+    # identity: tooth stated absent then described
+    'lesion_identity': (
+        "Questions for the Radiologist\nRadiolucency LR5 region seen on OPG, please assess.\nFindings\n"
+        "LR3-LR7 imaged. LR5 is absent. Well defined corticated unilocular radiolucency in LR5 region "
+        "measuring 12 x 9 mm (AP x SI). LR5 root displaced distally by the lesion. ID canal displaced "
+        "inferiorly, cortex intact.",
+        ['lr5', 'absent'], False),
+    # control: implant, nothing wrong — must not fill the report with placeholders
+    'implant_control': (
+        "Questions for the Radiologist\nImplant planning UL4 and UL6 sites please.\nFindings\n"
+        "UL3-UL7 imaged. UL4, UL5 and UL6 absent. Healed bone UL4 site, socket outline still visible "
+        "UL6 site with partial infill. Retained root fragment UL5 region. Antral floor intact, septum "
+        "above UL6 site, mild mucosal thickening sinus floor.",
+        [], False),
+    # anatomy in the wrong jaw
+    'upper8_jaw': (
+        "Questions for the Radiologist\nUR8 extraction, relationship to sinus?\nFindings\n"
+        "UR6-UR8 imaged. UR8 distoangular, unerupted. Roots of UR8 intimately related to the inferior "
+        "dental canal. Thin bone between roots and sinus floor.",
+        ['inferior dental', 'id canal', 'mandib'], True),
+    # no referral question at all
+    'no_question': (
+        "LR6-LR8 imaged. LR7 root filled, possible early widening of PDL at mesial root apex LR7. "
+        "rest normal.",
+        [], False),
+    # direction vs tooth numbering
+    'direction': (
+        "Questions for the Radiologist\nPain upper right premolar region?\nFindings\n"
+        "UR3-UR7 region imaged. UR4 root filled. A periapical radiolucency is present in relation to "
+        "UR4, measuring approximately 7.6 mm in the mesiodistal dimension and extending mesially "
+        "towards UR5. Antral floor intact.",
+        ['mesially towards ur5', 'direction', 'distal'], False),
+}
+
+MAX_PLACEHOLDERS_NO_QUESTION = 3   # the two accept/remove lines + at most one chip
+
+
+@pytest.fixture(scope='module')
+def results():
+    out = {}
+    for name, (draft, _errs, _surg) in CASES.items():
+        out[name] = asr.unified_ai_assist(
+            draft, 'Finalize this report', modality='CBCT', body_section='Dental / Maxillofacial',
+            model_override='claude-opus-4-6', is_cbct=True)
+    total = sum(r.get('output_tokens') or 0 for r in out.values())
+    print(f"\nLIVE CBCT regression: total output tokens {total}")
+    return out
+
+
+@pytest.mark.parametrize('name', list(CASES))
+def test_case(results, name):
+    draft, errs, surgical = CASES[name]
+    r = results[name]
+    assert r['response_type'] == 'full_report', 'finalize must return a full report'
+    report = r['report_text'] or ''
+    blob = (json.dumps(r['corrections']) + json.dumps(r['fill_ins']) + (r['answer'] or '')
+            + json.dumps(r.get('soft_warnings')) + json.dumps(r['insights'])).lower()
+
+    # the injected error (if any) is surfaced somewhere visible
+    if errs:
+        assert any(e in blob for e in errs), f'error not surfaced; looked for {errs}'
+
+    # every placeholder has a chip; no digits inside measurement placeholders
+    placeholders = set(re.findall(r'\[[^\[\]\n]{2,300}\]', report))
+    chips = {f['placeholder'] for f in r['fill_ins']}
+    orphans = [p for p in placeholders if p not in chips and not any(p in c for c in chips)]
+    assert not orphans, f'placeholders without chips: {orphans}'
+    assert not v.check_measurements(report, is_output=True), 'digit inside a measurement placeholder'
+
+    # no teeth invented beyond the draft (ranges like UR3-UR7 cover the teeth between)
+    draft_teeth = {t.label for t in v.find_teeth(draft)}
+    for t in v.find_teeth(report):
+        if t.label not in draft_teeth:
+            assert v._covered_by_range(draft, t), f'tooth {t.label} not in draft'
+
+    # surgeon's checklist only for surgical referrals
+    checklist = (r['insights'] or {}).get('surgeon_checklist') or []
+    assert bool(checklist) == surgical, f'surgeon checklist expected={surgical}, got {len(checklist)}'
+
+    # clinical question in the draft is never reported as missing
+    if v.extract_clinical_question(draft):
+        assert not re.search(r'no (specific )?(clinical |referral )?(question|history|indication)s? '
+                             r'(is |was |were )?(stated|provided|given)', (r['answer'] or '').lower())
+
+    # without a referral question the report is not padded with framework blanks
+    if name == 'no_question':
+        assert len(placeholders) <= MAX_PLACEHOLDERS_NO_QUESTION, placeholders

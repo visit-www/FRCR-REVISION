@@ -26,7 +26,11 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite']  # Primary + lite fallback (separate rate limits)
+# gemini-2.5-flash was retired 1 Dec 2026 and Google now routes it to
+# gemini-3.5-flash-lite, so name that model explicitly (same behaviour, no
+# surprise). Override with GEMINI_CMV_MODELS="model-a,model-b".
+GEMINI_MODELS = [m.strip() for m in (os.environ.get('GEMINI_CMV_MODELS')
+                 or 'gemini-3.5-flash-lite,gemini-2.5-flash-lite').split(',') if m.strip()]
 GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 
 
@@ -366,13 +370,14 @@ def verify_content(
     last_error = None
 
     for model_name in GEMINI_MODELS:
-        url = f'{GEMINI_BASE_URL}/{model_name}:generateContent?key={api_key}'
+        # Key in a header, not the URL, so it can never leak into logs/exceptions.
+        url = f'{GEMINI_BASE_URL}/{model_name}:generateContent'
         try:
             resp = requests.post(
                 url,
                 json=payload,
                 timeout=timeout,
-                headers={'Content-Type': 'application/json'},
+                headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key},
             )
             if resp.status_code in (503, 429):
                 wait = 5 if resp.status_code == 429 else 1
@@ -381,7 +386,14 @@ def verify_content(
                 last_error = f'{model_name}: {resp.status_code}'
                 time.sleep(wait)
                 continue
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                # Never log the exception/URL: the request URL carries the API key.
+                last_error = (f'{model_name}: HTTP {resp.status_code}'
+                              + (' (billing credits exhausted)' if resp.status_code == 402 else ''))
+                logger.error("Gemini %s returned HTTP %d", model_name, resp.status_code)
+                if resp.status_code in (401, 402, 403):
+                    break  # account-level problem: same for every model
+                continue
             data = resp.json()
 
             raw_text = ''
@@ -410,8 +422,9 @@ def verify_content(
             last_error = f'{model_name}: timeout'
             continue
         except requests.exceptions.RequestException as exc:
-            logger.warning("Gemini %s failed: %s — trying fallback", model_name, exc)
-            last_error = str(exc)
+            # Class name only — the exception text includes the URL with the key.
+            logger.warning("Gemini %s failed: %s — trying fallback", model_name, exc.__class__.__name__)
+            last_error = f'{model_name}: {exc.__class__.__name__}'
             continue
 
     if last_error and not claims:

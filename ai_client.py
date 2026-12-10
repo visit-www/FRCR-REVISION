@@ -50,7 +50,7 @@ ABC_PREAMBLE = (
 
 def call_claude(system_prompt, user_prompt, model=None, max_tokens=4000,
                 temperature=0.3, timeout=60, error_class=None,
-                skip_preamble=False):
+                skip_preamble=False, cache_system=False):
     """
     Call the Anthropic Messages API.
 
@@ -64,6 +64,11 @@ def call_claude(system_prompt, user_prompt, model=None, max_tokens=4000,
         error_class: Exception class to raise on failure (default: AIClientError)
         skip_preamble: If True, omit the ABC_PREAMBLE (for classification
                        or structural tasks that don't generate clinical content)
+        cache_system: If True, mark the (static) system prompt for prompt
+                      caching. Only worth it for long, unchanging system
+                      prompts that are reused within ~5 minutes (minimum
+                      cacheable size: 4096 tokens on Opus 4.6, 1024 on
+                      Sonnet 4.6 — shorter prompts silently don't cache).
 
     Returns:
         tuple: (response_text: str, model_used: str, token_count: int)
@@ -99,6 +104,11 @@ def call_claude(system_prompt, user_prompt, model=None, max_tokens=4000,
         "system": effective_system,
         "messages": messages,
     }
+    if cache_system:
+        # Cache is a prefix match: the system prompt must be byte-identical
+        # across calls (no timestamps / per-user text in it).
+        payload["system"] = [{"type": "text", "text": effective_system,
+                              "cache_control": {"type": "ephemeral"}}]
 
     try:
         response = requests.post(
@@ -149,6 +159,11 @@ def call_claude(system_prompt, user_prompt, model=None, max_tokens=4000,
         'cache_creation_input_tokens': usage.get("cache_creation_input_tokens", 0),
         'cache_read_input_tokens': usage.get("cache_read_input_tokens", 0),
     }
+    if cache_system:
+        logger.info("Prompt cache: write=%s read=%s uncached_input=%s",
+                    call_claude.last_usage['cache_creation_input_tokens'],
+                    call_claude.last_usage['cache_read_input_tokens'],
+                    call_claude.last_usage['input_tokens'])
     return text, effective_model, token_count
 
 

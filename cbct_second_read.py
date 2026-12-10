@@ -146,9 +146,10 @@ def second_read(draft, report_text, clinical_question='', answer='',
     last_error = None
     for model_name in _models():
         try:
-            resp = requests.post(f'{GEMINI_BASE_URL}/{model_name}:generateContent?key={api_key}',
+            resp = requests.post(f'{GEMINI_BASE_URL}/{model_name}:generateContent',
                                  json=payload, timeout=timeout,
-                                 headers={'Content-Type': 'application/json'})
+                                 headers={'Content-Type': 'application/json',
+                                          'x-goog-api-key': api_key})
             if resp.status_code in (429, 503):
                 last_error = f'{model_name}: {resp.status_code}'
                 logger.warning("CBCT second read: %s returned %d, trying fallback",
