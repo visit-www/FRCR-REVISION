@@ -411,7 +411,18 @@ def check_vertucci(text):
 
 _DIMS_AXES_RE = re.compile(
     r'(\d+(?:\.\d+)?(?:\s*[x×]\s*\d+(?:\.\d+)?)*)\s*mm\s*\(\s*([A-Za-z]{2}(?:\s*[x×]\s*[A-Za-z]{2})*)\s*\)')
-_DIGIT_PLACEHOLDER_RE = re.compile(r'\[[^\]\n]*\d[^\]\n]*mm[^\]\n]*\]|\[[^\]\n]*mm[^\]\n]*\d[^\]\n]*\]')
+_PLACEHOLDER_RE = re.compile(r'\[[^\[\]\n]*\]')
+
+
+def _digit_measure_placeholders(text):
+    """Placeholders holding a millimetre value. Tooth labels (UL2, LR8) and
+    words containing 'mm' (summary, comment) are not measurements."""
+    out = []
+    for m in _PLACEHOLDER_RE.finditer(text or ''):
+        inner = re.sub(_TOOTH_PAT, ' ', m.group(0), flags=re.IGNORECASE)
+        if re.search(r'\bmm\b', inner) and re.search(r'\d', inner):
+            out.append(m)
+    return out
 
 
 def check_measurements(text, is_output=False):
@@ -427,7 +438,7 @@ def check_measurements(text, is_output=False):
                 'options': [],
             })
     if is_output:
-        for m in _DIGIT_PLACEHOLDER_RE.finditer(text or ''):
+        for m in _digit_measure_placeholders(text):
             issues.append({
                 'class': 'measurement', 'sentence': m.group(0), 'span': m.group(0),
                 'message': (f"Measurement check: the placeholder '{m.group(0)}' contains a number "

@@ -317,3 +317,9 @@ def test_instruction_to_clinician_is_chipped():
     for s in ('The operating surgeon should assess for distal cervical caries clinically.',
               'The referring dentist may wish to obtain a bitewing.'):
         assert v.check_reviewer_language('Comment: LR8: ' + s), s
+
+
+def test_placeholder_digit_check_ignores_tooth_labels_and_mm_words():
+    assert not v.check_measurements('[UL2 resorption summary for comment]', is_output=True)
+    assert not v.check_measurements('[__ mm from LR8 apex to canal]', is_output=True)
+    assert v.check_measurements('[about 3 mm]', is_output=True)
