@@ -1,0 +1,180 @@
+"""Unit tests for the deterministic CBCT error-detection net (cbct_validator).
+
+Cases are grouped by ERROR CLASS, and most use teeth/wording that appear
+nowhere in the validator or the prompt (held-out), so a pass means the
+class is caught generically — not that one example was memorised.
+
+Run standalone (no app import needed):
+    python3 -m pytest tests/test_cbct_validator.py --noconftest -q
+"""
+import cbct_validator as v
+
+
+def _classes(text, cq=''):
+    return [i['class'] for i in v.validate_text(text, cq)]
+
+
+# ---- direction ---------------------------------------------------------
+
+def test_direction_towards_wrong_way_upper():
+    iss = v.check_directions('A radiolucency at UR4 extends mesially towards UR5.')
+    assert len(iss) == 1
+    assert iss[0]['options'] == ['distally towards UR5', 'mesially towards UR3']
+
+
+def test_direction_held_out_lower_left():
+    iss = v.check_directions('The lesion associated with LL5 extends distally towards LL4.')
+    assert len(iss) == 1 and 'LL4 lies mesial to LL5' in iss[0]['message']
+
+
+def test_direction_relative_form():
+    assert len(v.check_directions('UL3 lies distal to UL4.')) == 1
+    assert v.check_directions('UL3 lies mesial to UL4.') == []
+
+
+def test_direction_across_midline_is_mesial():
+    assert v.check_directions('The lesion at LR1 extends mesially towards LL1.') == []
+    assert len(v.check_directions('The lesion at LR1 extends distally towards LL1.')) == 1
+
+
+def test_direction_deciduous_teeth():
+    assert len(v.check_directions('URD lies mesial to URC.')) == 1
+    assert v.check_directions('URC lies mesial to URD.') == []
+
+
+def test_direction_cross_jaw_flagged_without_guessing():
+    iss = v.check_directions('The UL6 root lies distal to LL6.')
+    assert len(iss) == 1 and iss[0]['options'] == []
+
+
+def test_direction_other_clause_subject_not_used():
+    # UR6 belongs to another clause; the lesion is the subject.
+    assert v.check_directions('UR6 is root filled, and a lesion lies distal to UR4.') == []
+
+
+def test_direction_surface_terms_ignored():
+    assert v.check_directions('Caries on the distal aspect of LR7 adjacent to LR8.') == []
+
+
+# ---- anatomy / jaw -----------------------------------------------------
+
+def test_mandibular_structure_with_upper_teeth():
+    assert _classes('UL7 roots contact the mental foramen.') == ['anatomy']
+
+
+def test_maxillary_structure_with_lower_teeth():
+    assert _classes('The LR6 apices project into the antral floor.') == ['anatomy']
+
+
+def test_palatal_vs_lingual():
+    assert _classes('LL3 is palatally positioned.') == ['anatomy']
+    assert _classes('UR3 is palatally positioned.') == []
+
+
+def test_mixed_jaws_sentence_not_flagged():
+    assert _classes('UR8 lies near the antral floor and LR8 near the ID canal.') == []
+
+
+# ---- identity ----------------------------------------------------------
+
+def test_absent_then_described():
+    assert 'identity' in _classes('UL5 is absent. UL5 has a widened PDL space.')
+
+
+def test_absent_site_language_ok():
+    assert _classes('UL5 is absent. There is healed bone in the UL5 space.') == []
+
+
+def test_absence_of_list():
+    assert 'identity' in _classes('The scan shows absence of the LL4 and LL5. LL4 is crowned.')
+
+
+# ---- laterality vs clinical question ----------------------------------
+
+def test_question_side_mismatch():
+    iss = v.check_question_laterality('Relationship of LR8 to the canal?',
+                                      'LL8 is horizontal and contacts the ID canal.')
+    assert len(iss) == 1 and iss[0]['class'] == 'laterality'
+
+
+def test_question_covered_by_range():
+    assert v.check_question_laterality('Assess UL5', 'UL3-UL7 region is imaged. UR5 is absent.') == []
+
+
+# ---- classification ----------------------------------------------------
+
+def test_vertucci_wrong_type():
+    iss = v.check_vertucci('The mesial root of LL6 shows a 1-2-1 configuration (Vertucci type II).')
+    assert len(iss) == 1 and 'type III' in iss[0]['message']
+    assert 'type III' in iss[0]['fixed_sentence']
+
+
+def test_vertucci_all_table_entries_accepted():
+    for cfg, t in v.VERTUCCI.items():
+        sent = f'The root shows a {cfg} canal configuration, Vertucci type {t}.'
+        assert v.check_vertucci(sent) == [], cfg
+
+
+def test_vertucci_measurement_not_mistaken_for_config():
+    assert v.check_vertucci('The canal type I is narrowed over 1-2 mm.') == []
+
+
+# ---- measurement -------------------------------------------------------
+
+def test_axis_count_mismatch():
+    assert _classes('It measures 9 x 6 mm (AP x SI x BL).') == ['measurement']
+
+
+def test_axis_count_ok():
+    assert _classes('It measures 9 x 6 x 4 mm (AP x SI x BL).') == []
+
+
+def test_digit_inside_placeholder_in_output():
+    iss = v.check_measurements('Ridge height is [11 mm].', is_output=True)
+    assert len(iss) == 1
+
+
+# ---- integration: apply_validation ------------------------------------
+
+def test_apply_validation_turns_surviving_phrase_into_options_fill_in():
+    draft = 'A radiolucency at UR4 extends mesially towards UR5.'
+    parsed = {'report_text': 'A periapical radiolucency at UR4 extends mesially towards UR5.\n'
+                             '[Please note: Images seen here are for illustrative purposes only.]',
+              'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft=draft)
+    assert '[mesially towards UR5]' in parsed['report_text']
+    phs = {fi['placeholder']: fi for fi in parsed['fill_ins']}
+    assert phs['[mesially towards UR5]']['options'][-1] == 'mesially towards UR5'  # keep-original last
+    assert '[Please note: Images seen here are for illustrative purposes only.]' in phs  # orphan chip
+    assert any('Direction check' in w for w in parsed['soft_warnings'])
+
+
+def test_apply_validation_autocorrects_vertucci_in_output():
+    parsed = {'report_text': 'UL5 shows a 2-1 canal configuration (Vertucci type III).',
+              'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft='UL5 2-1 canals')
+    assert 'Vertucci type II)' in parsed['report_text']
+    assert parsed['corrections'] and parsed['corrections'][0]['type'] == 'terminology'
+
+
+def test_apply_validation_draft_error_rewritten_by_ai_still_warned():
+    parsed = {'report_text': 'A radiolucency at LR5 extends distally towards LR6.',
+              'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft='lesion LR5 extending mesially towards LR6')
+    assert any('in your draft' in w for w in parsed['soft_warnings'])
+
+
+# ---- clinical question extraction -------------------------------------
+
+def test_extract_cq_under_heading():
+    draft = ('Radiology Report\nQuestions for the Radiologist\n'
+             'Position of LL8 relative to the canal?\nFindings\nLL6-LL8 region is imaged.')
+    assert v.extract_clinical_question(draft) == 'Position of LL8 relative to the canal?'
+
+
+def test_extract_cq_inline_heading():
+    assert v.extract_clinical_question('Clinical Indications: pain UR6\n\nUR5-UR7 imaged.') == 'pain UR6'
+
+
+def test_extract_cq_none():
+    assert v.extract_clinical_question('LL8 is mesio-angular.') == ''

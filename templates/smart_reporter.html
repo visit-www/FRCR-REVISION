@@ -1376,8 +1376,10 @@ document.addEventListener('DOMContentLoaded', function() {
         var elBS = document.getElementById('ctxBarBodySection');
         var mod = elMod ? elMod.textContent.trim() : '';
         var bs = elBS ? elBS.textContent.trim() : '';
+        var cqText = elCQ ? elCQ.textContent.trim() : '';
+        if (!cqText) cqText = ((document.getElementById('inputClinicalQuestion') || {}).value || '').trim();
         return {
-            clinicalQuestion: elCQ ? elCQ.textContent.trim() : '',
+            clinicalQuestion: cqText,
             modality: mod,
             bodySection: bs,
             isCbct: _isCbctActive(mod, bs)
@@ -1388,9 +1390,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function _cbctFromStrings(mod, bs) {
         var m = (mod || '').toLowerCase();
         var b = (bs || '').toLowerCase();
-        return m.indexOf('cbct') !== -1 || m.indexOf('cone beam') !== -1 ||
-               b.indexOf('dental') !== -1 || b.indexOf('maxillofacial') !== -1 ||
-               b.indexOf('dentoalveolar') !== -1;
+        // Word boundaries: plain substrings matched "inci-dental"/"acci-dental",
+        // and "maxillofacial" alone also caught facial-trauma CT. The dropdown's
+        // "Dental / Maxillofacial" still matches via \bdental\b.
+        return /\bcbct\b|\bcone[\s-]?beam\b|\bdentoalveolar\b/.test(m) ||
+               /\bdental\b|\bdentoalveolar\b/.test(b);
     }
 
     // CBCT module is active if the checkbox is ticked OR the modality/region
@@ -3972,6 +3976,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Store AI assist state
             state.aiAssistResponseType = data.response_type || 'advisory';
+            // CBCT: clinical question found inside the pasted draft — show it in the
+            // context bar when the CQ field was empty.
+            if (data.detected_clinical_question) {
+                var _cqBar = document.getElementById('ctxBarCQ');
+                var _cqIn = document.getElementById('inputClinicalQuestion');
+                if (_cqBar && !_cqBar.textContent.trim()) _cqBar.textContent = data.detected_clinical_question;
+                if (_cqIn && !_cqIn.value.trim()) _cqIn.value = data.detected_clinical_question;
+            }
             state.aiAssistAnswer = data.answer || '';
 
             // Block Sonnet full_report after finalization (prevent unwanted PACS replacement)

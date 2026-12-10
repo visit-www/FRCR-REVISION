@@ -3133,7 +3133,7 @@ def smart_reporter_ai_assist():
                 'disputed_claims': disputed_claims,
             }
     except Exception as exc:
-        logger.debug("Peer review on ai-assist failed: %s", exc)
+        logger.warning("Peer review (Gemini CMV) on ai-assist failed: %s", exc)
 
     resp = {
         'success': True,
@@ -3148,6 +3148,8 @@ def smart_reporter_ai_assist():
         'soft_warnings': result.get('soft_warnings', []),
         'model_used': result.get('model', ''),
         'peer_review': peer_review_data,
+        'detected_clinical_question': result.get('detected_clinical_question', ''),
+        'validator_issues': result.get('validator_issues', []),
     }
 
     # Admin-only: include estimated API cost

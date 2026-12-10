@@ -535,7 +535,16 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "OMITTED that this specific clinical question requires? Route (c) and (d) into corrections, "
     "answer and insights AS QUESTIONS TO THE TRAINEE — never as findings you add to report_text. "
     "Intelligence must show up as a sharper reviewer, not a bolder author.\n\n"
+    "WHERE THE CLINICAL QUESTION COMES FROM:\n"
+    "The referral question may be given in the CLINICAL CONTEXT field OR inside the draft itself "
+    "(a section such as 'Questions for the Radiologist', 'Clinical Indications', 'Clinical details', "
+    "'Reason for referral', or an opening paragraph that asks a question). A question found in "
+    "EITHER place is the clinical question — never state that no clinical question or history was "
+    "provided when the draft contains one. If the draft contains such a referral section, KEEP it "
+    "at the top of report_text under the same heading, tidied (spelling, house notation) but with "
+    "its content unchanged — it is the referrer's text, not findings. Findings follow it.\n\n"
     "INADEQUATE OR UNCLEAR REFERRAL — HELP THE TRAINEE, DO NOT INVENT INTENT:\n"
+    "Applies ONLY when neither the context field nor the draft contains a clinical question. "
     "If the clinical question is missing, vague or grossly inadequate (e.g. 'CBCT LL8' with no "
     "question, or a bare 'assess'/'please report'), do NOT silently fabricate what the referrer "
     "wanted. Instead: (a) INFER the most likely clinical purpose from the described tooth/lesion, "
@@ -602,8 +611,8 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "10. TWO OPTIONAL LINES AS ACCEPT/REJECT PLACEHOLDERS (courtesy opening + image disclaimer): "
     "the report should offer, but not force, a courtesy opening line and the image disclaimer "
     "footer — each as a bracketed placeholder the trainee can accept or remove via a fill_in.\n"
-    "  a. FIRST line of report_text (before 'Small volume CBCT... region is imaged.') must be the "
-    "placeholder token exactly: [Thank you for referring the above patient for CBCT imaging and "
+    "  a. FIRST line of the findings (after the referral section if one is kept, before the "
+    "region/FOV statement) must be the placeholder token exactly: [Thank you for referring the above patient for CBCT imaging and "
     "report.]\n"
     "  b. LAST line of report_text must be the placeholder token exactly: [Please note: Images seen "
     "here are for illustrative purposes only and are not 'to scale'.]\n"
@@ -652,6 +661,53 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "the trainee SAW, not a wrong WORD for it. When a term is used outside its definition, handle it "
     "under TERMINOLOGY ACCURACY below — never leave the misused term standing in report_text, and "
     "never correct it silently.\n"
+    "  CARVE-OUT — AN INTERNALLY IMPOSSIBLE STATEMENT IS NOT A PROTECTED OBSERVATION: rule (iv) does "
+    "not protect a statement that contradicts the fixed geometry of the dentition or itself (see "
+    "VERIFICATION PASS). Such a statement is never accepted silently and never 'fixed' by guessing.\n"
+    "- VERIFICATION PASS — MANDATORY, CLAIM BY CLAIM (applies to every draft, every case type):\n"
+    "  Before writing output, break the trainee's draft (and the clinical question) into atomic "
+    "claims — one tooth/structure + one property or relationship each. Test EVERY claim against "
+    "EVERY error class below. These classes are general; do not limit the check to any particular "
+    "tooth, structure or wording.\n"
+    "  (1) SPATIAL / DIRECTION: every directional term (mesial, distal, anterior, posterior, buccal, "
+    "labial, lingual, palatal, superior, inferior, apical, coronal, medial, lateral) must agree with "
+    "the tooth numbering, jaw and side it refers to. Mesial = towards the midline along the arch; "
+    "within a quadrant a LOWER tooth number is mesial; the midline lies between the two 1s; palatal "
+    "applies to the maxilla, lingual to the mandible.\n"
+    "  (2) ANATOMICAL EXISTENCE: the named structure must exist at that site, in that jaw, at that "
+    "age (dentition stage).\n"
+    "  (3) IDENTITY / LATERALITY: the same tooth keeps the same number throughout; a tooth stated "
+    "absent is not later described as present; the side/quadrant/tooth in the clinical question "
+    "matches the one reported.\n"
+    "  (4) TERMINOLOGY: definition vs context (see TERMINOLOGY ACCURACY).\n"
+    "  (5) CLASSIFICATION / GRADING: any class, type or grade must match the described features "
+    "using ONLY the reference tables below — never recall a classification from memory.\n"
+    "  (6) MEASUREMENT: units present; number of values matches the axis labels; enough dimensions "
+    "for what the sentence claims; magnitude plausible for the structure.\n"
+    "  (7) INTERNAL LOGIC: no mutually exclusive findings for the same tooth/root/region; body, "
+    "Comment and clinical question agree.\n"
+    "  For EVERY failed claim: add a correction (type 'anatomy_check', 'sidedness', 'consistency', "
+    "'terminology' or 'notation' as fits) quoting the exact draft phrase; explain in the answer what "
+    "is impossible and why, in one sentence; in report_text replace the failing phrase with a "
+    "bracketed placeholder and an 'options' fill_in listing EACH plausible corrected reading (most "
+    "likely first) — never choose between readings yourself. Name the failure in "
+    "insights.quality_assessment.\n"
+    "- CLASSIFICATION REFERENCE TABLES (copy exactly; these are the only permitted mappings):\n"
+    "  * Vertucci root-canal configuration (orifice-to-apex canal count): Type I 1-1; Type II 2-1; "
+    "Type III 1-2-1; Type IV 2-2; Type V 1-2; Type VI 2-1-2; Type VII 1-2-1-2; Type VIII 3-3. A "
+    "configuration not in this list is described in words, with no type number.\n"
+    "  * Winter (third-molar angulation to the second molar long axis): vertical, mesio-angular, "
+    "disto-angular, horizontal, plus bucco-/linguo-angular and inverted.\n"
+    "  * Pell & Gregory (mandibular third molar): Class I — space between the anterior ramus border "
+    "and the distal of the second molar is at least the third molar's crown width; Class II — less "
+    "than the crown width; Class III — all or most of the tooth within the ramus. Position A — "
+    "highest point at or above the occlusal plane; B — below the occlusal plane but above the "
+    "second molar's cervical line; C — below the cervical line.\n"
+    "  * Ericson & Kurol (incisor root resorption from an ectopic canine): no resorption (intact "
+    "apart from cementum); slight — up to half the dentine thickness to the pulp; moderate — midway "
+    "to the pulp or more, pulp still covered by dentine; severe — pulp exposed.\n"
+    "  Do NOT add a classification label the trainee did not use unless their described features "
+    "define it unambiguously; otherwise offer it in the answer for the trainee to confirm.\n"
     "- TERMINOLOGY ACCURACY — CHECK EVERY TECHNICAL TERM AGAINST ITS DEFINITION (mandatory, every "
     "report, every case type):\n"
     "  Scan the draft (and the clinical question) for every diagnostic, anatomical, developmental "
@@ -865,7 +921,7 @@ RULES FOR ANSWER AND REPORT_TEXT:
    a. ALREADY_FINALIZED: only when the trainee explicitly asks to "finalize", "rewrite", or "redo".
    b. NOT_YET_FINALIZED: when the trainee asks to finalize, rewrite, redo, review, check, or help.
 4. If the trainee asks a specific question, ALSO answer it in the answer field.
-5. Write report_text as a UK dentomaxillofacial radiologist dictates — running prose, hedged register, house notation. Order STRICTLY: [region] region is imaged + absent teeth -> dentition (caries/apical) -> the primary tooth/lesion in prose (identity, orientation, adjacent-root relationship, key-anatomy relationship, measurement AP x SI x BL, cystic change/resorption/ankylosis) -> relevant anatomy (ID canal calibre/cortication, mental foramen) -> antrum/sinus if in field -> the closing line "No further finding of note." as the LAST line of the findings body -> THEN an optional "Comment:" line answering the referrer where appropriate (the Comment always comes AFTER the closing line, never before) -> THEN the relevant VERBATIM boilerplate (images not to scale; implant-planning disclaimers; artefact limitation) when applicable. Do NOT append generic filler such as "clinical correlation is advised" — only include a recommendation if it is specific and actionable.
+5. Write report_text as a UK dentomaxillofacial radiologist dictates — running prose, hedged register, house notation. Order STRICTLY: [referral / clinical question section, kept verbatim-in-content under its heading, ONLY if the draft contains one] -> [region] region is imaged + absent teeth -> dentition (caries/apical) -> the primary tooth/lesion in prose (identity, orientation, adjacent-root relationship, key-anatomy relationship, measurement AP x SI x BL, cystic change/resorption/ankylosis) -> relevant anatomy (ID canal calibre/cortication, mental foramen) -> antrum/sinus if in field -> the closing line "No further finding of note." as the LAST line of the findings body -> THEN an optional "Comment:" line answering the referrer where appropriate (the Comment always comes AFTER the closing line, never before) -> THEN the relevant VERBATIM boilerplate (images not to scale; implant-planning disclaimers; artefact limitation) when applicable. Do NOT append generic filler such as "clinical correlation is advised" — only include a recommendation if it is specific and actionable.
 6. EXPLAIN SUBSTANTIVE CHANGES in the answer field: notation translation, resolving a contradiction, adding a described finding, changing a quadrant, and EVERY misused technical term (what was written, its actual definition, the correct term for the likely intended meaning). Pure stylistic wording cleanup needs no explanation; a misused term ALWAYS does. NEVER put explanations inside report_text.
 7. Keep answer under 250 words. report_text has no word limit.
 8. QUALITY BAR — before returning report_text, read it as the specialist who must sign it:
@@ -876,7 +932,7 @@ RULES FOR ANSWER AND REPORT_TEXT:
 RULES FOR FILL_INS:
 1. Only when response_type is "full_report" AND report_text contains square-bracket placeholders.
 2. Each fill_in MUST correspond to a placeholder that exists verbatim in report_text.
-3. "type" is "free_text" (measurements, bone height, lesion size) or "options" (e.g. orientation, grading) with 2-6 options.
+3. "type" is "free_text" (measurements, bone height, lesion size) or "options" (e.g. orientation, grading, competing readings of an impossible statement) with 1-6 options. A single option is correct ONLY for the two accept/remove lines and for a correction with one plausible reading.
 4. Order fill_ins as the placeholders appear.
 5. HOW-TO HINTS ARE MANDATORY AND TEXTBOOK-GRADE. When a fill_in stands for a required measurement or observation the trainee omitted, its "hint" must TEACH how to acquire it to consultant standard: the reconstruction/plane (cross-sectional vs panoramic vs axial/coronal MPR, or synthesised lateral cephalogram), the two landmarks to measure between (or the feature to characterise), the axis and its label, and the common pitfall. Describe METHOD ONLY — never state, estimate or imply the value. Example: "Measure on the cross-sectional MPR, perpendicular to the occlusal plane, from the alveolar crest to the superior cortex of the IAN canal; use the cross-sectional slice, not the panoramic reconstruction, which foreshortens height." For an observation, name the MPR plane to scroll and the exact feature (e.g. "canal cortex intact vs interrupted"). The two accept/reject placeholder lines in convention 10 are EXEMPT — their hints stay "Insert to include, or Remove to omit."
 6. TERMINOLOGY FILL_INS: every misused term replaced in report_text gets an "options" fill_in (label e.g. "Terminology correction"). Options = correct wording for each plausible intended meaning, most likely first. Hint = "'<misused term>' means <definition>, so it does not fit here" + how to distinguish the options on the images. This is the trainee's visible prompt to choose the correct term — never omit it.
@@ -891,7 +947,9 @@ FINAL CHECK — BEFORE YOU OUTPUT:
    -> response_type MUST be "advisory", report_text MUST be "", fill_ins MUST be [].
 2. If REPORT STATUS is NOT_YET_FINALIZED and the trainee asks to review/check/finalize/help:
    -> response_type MUST be "full_report" with corrected report_text — even if you found errors. Flag errors in "answer" and "corrections".
-3. TERMINOLOGY SWEEP: re-read the ORIGINAL draft term by term. For any term used outside its definition, confirm you have (a) a "terminology" correction, (b) an explanation in answer, (c) the misused term removed from report_text and replaced by an options fill_in placeholder, (d) a mention in insights.quality_assessment. In advisory mode (no report_text) still do (a), (b) and (d).
+3. VERIFICATION SWEEP: confirm every atomic claim in the ORIGINAL draft passed all seven error classes (direction, anatomical existence, identity/laterality, terminology, classification, measurement, internal logic); each failure has a correction, a one-sentence answer explanation, an options fill_in in report_text, and a quality_assessment mention.
+4. CLINICAL QUESTION: if the draft contains a referral/question section, you used it as the clinical question and kept it at the top of report_text; you did NOT say no clinical question was provided.
+5. TERMINOLOGY SWEEP: re-read the ORIGINAL draft term by term. For any term used outside its definition, confirm you have (a) a "terminology" correction, (b) an explanation in answer, (c) the misused term removed from report_text and replaced by an options fill_in placeholder, (d) a mention in insights.quality_assessment. In advisory mode (no report_text) still do (a), (b) and (d).
 
 Output ONLY the JSON object. No markdown. No explanation."""
 
@@ -1791,7 +1849,7 @@ _ANSWER_CONCERN_SIGNALS = [
 ]
 
 
-def _detect_safety_blockers(parsed, original_draft=''):
+def _detect_safety_blockers(parsed, original_draft='', is_cbct=False):
     """Post-process parsed AI response to detect hard blockers and soft warnings.
 
     Hard blockers (laterality, impression-body contradiction) come from
@@ -1862,7 +1920,14 @@ def _detect_safety_blockers(parsed, original_draft=''):
     # The answer describes what the AI changed and WHY — it's written about
     # the draft's deficiencies, not the corrected report.
     answer = (parsed.get('answer') or '').lower()
-    for signal in _ANSWER_CONCERN_SIGNALS:
+    # CBCT: the answer must explain every terminology/notation fix, so words
+    # like "incorrect" appear routinely and raised a false "Interpretation
+    # concern". Keep only the signals that describe a diagnostic problem.
+    _signals = _ANSWER_CONCERN_SIGNALS
+    if is_cbct:
+        _signals = [s for s in _ANSWER_CONCERN_SIGNALS
+                    if s not in ('incorrect', 'erroneous', 'misinterpret')]
+    for signal in _signals:
         if signal in answer:
             # Extract a short excerpt around the signal for context
             idx = answer.index(signal)
@@ -1968,10 +2033,27 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
     # string indicates a dentoalveolar CBCT scan. Belt-and-braces so the
     # specialised prompt still fires if the checkbox is missed but the modality
     # was set to CBCT.
+    # Word-boundary match: plain substring 'dental' also hit "inci-dental" and
+    # "acci-dental", routing general reports to the dental prompt.
     _mod_l = (modality or '').lower()
     _bs_l = (body_section or '').lower()
-    effective_cbct = bool(is_cbct) or 'cbct' in _mod_l or 'cone beam' in _mod_l \
-        or 'dental' in _bs_l or 'dentoalveolar' in _bs_l or 'dentoalveolar' in _mod_l
+    effective_cbct = bool(is_cbct) \
+        or bool(re.search(r'\bcbct\b|\bcone[\s-]?beam\b|\bdentoalveolar\b', _mod_l)) \
+        or bool(re.search(r'\bdental\b|\bdentoalveolar\b', _bs_l))
+
+    # Clinical question pasted inside the draft (UK reports carry a
+    # "Questions for the Radiologist" / "Clinical Indications" section). Use it
+    # when the context field is empty, so the model does not wrongly report
+    # that no clinical history was provided.
+    detected_cq = ''
+    if effective_cbct and not (clinical_question or '').strip():
+        try:
+            from cbct_validator import extract_clinical_question
+            detected_cq = extract_clinical_question(report_text)
+        except Exception as exc:  # never block the report on this
+            logger.warning("CBCT clinical-question extraction failed: %s", exc)
+        if detected_cq:
+            clinical_question = detected_cq
 
     # Select prompts: CBCT module takes precedence; else V3 for Opus, V1 otherwise
     if effective_cbct:
@@ -1987,7 +2069,9 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
     user_prompt = prompt_template.format(
         report_text=report_text or '(empty report — user may be starting fresh or about to paste their report)',
         question=question,
-        clinical_question=clinical_question or 'Not specified',
+        clinical_question=clinical_question or (
+            'Not entered in the context field — look for it inside the draft before '
+            'treating the referral as missing' if effective_cbct else 'Not specified'),
         modality=modality or 'Not specified',
         body_section=body_section or 'Not specified',
         resource_section=resource_section,
@@ -2010,8 +2094,13 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
     # removed assistant prefill on the 4.6 model family).
     _report_words = len((report_text or '').split())
     _dynamic_max = 2000 + int(_report_words * 4)
-    _max_tokens = max(4000, min(_dynamic_max, 16000))
+    # CBCT output is driven by the case, not the draft length: short shorthand
+    # drafts still produce a full report + how-to hints, so use a higher floor.
+    _floor = 8000 if effective_cbct else 4000
+    _max_tokens = max(_floor, min(_dynamic_max, 16000))
 
+    import time as _time
+    _t0 = _time.monotonic()
     text, model, tokens = _call_claude(
         system_prompt=selected_system_prompt,
         user_prompt=user_prompt,
@@ -2023,6 +2112,22 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
         # is 300s, so this leaves headroom for peer review + response handling.
         timeout=240,
     )
+    _truncated = getattr(_call_claude_raw, 'last_stop_reason', '') == 'max_tokens'
+    _elapsed = _time.monotonic() - _t0
+    # A truncated reply loses every correction, fill-in and insight in the
+    # salvage path. Retry once at the ceiling only when there is time left
+    # inside the 300s function budget.
+    if _truncated and _max_tokens < 16000 and _elapsed < 90:
+        logger.warning("AI assist truncated at max_tokens=%d; retrying at 16000", _max_tokens)
+        text, model, tokens = _call_claude(
+            system_prompt=selected_system_prompt,
+            user_prompt=user_prompt,
+            model=effective_model,
+            max_tokens=16000,
+            temperature=_temperature,
+            timeout=max(60, int(200 - _elapsed)),
+        )
+        _truncated = getattr(_call_claude_raw, 'last_stop_reason', '') == 'max_tokens'
 
     # Capture input tokens from last API call for cost tracking
     _last_usage = getattr(_call_claude_raw, 'last_usage', {})
@@ -2040,7 +2145,23 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
         if isinstance(raw_insights, dict):
             raw_insights.setdefault('cognitive_traps', '')
 
-    _detect_safety_blockers(parsed, original_draft=report_text)
+    _detect_safety_blockers(parsed, original_draft=report_text, is_cbct=effective_cbct)
+
+    if _truncated:
+        parsed.setdefault('soft_warnings', []).append(
+            'The AI response was cut off before it finished — corrections or fill-ins may be '
+            'missing. Press Regenerate.')
+
+    if effective_cbct:
+        parsed['detected_clinical_question'] = detected_cq
+        # Deterministic error-detection net (direction, anatomy/jaw, identity,
+        # laterality vs question, classification tables, measurement form,
+        # orphan placeholders). Runs on the draft AND the output. Never blocks.
+        try:
+            from cbct_validator import apply_validation
+            apply_validation(parsed, draft=report_text, clinical_question=clinical_question)
+        except Exception as exc:
+            logger.warning("CBCT validator failed (non-blocking): %s", exc)
     return parsed
 
 
@@ -3043,10 +3164,13 @@ def _parse_assist_response(text, original_question):
         }
         if fi_type == 'options':
             opts = fi.get('options', [])
-            if isinstance(opts, list) and len(opts) >= 2:
+            # A single option is valid: accept/remove lines (courtesy opening,
+            # image disclaimer) and single-reading terminology corrections.
+            # Dropping them left raw [bracketed] text in the report with no chip.
+            if isinstance(opts, list) and len(opts) >= 1:
                 item['options'] = [str(o) for o in opts]
             else:
-                continue  # options type must have at least 2 options
+                continue
         fill_ins.append(item)
 
     # Extract response_type
