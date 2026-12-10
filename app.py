@@ -1862,6 +1862,7 @@ with app.app_context():
                 ('marketing', 'Marketing & Business Intelligence', 'marketing', 'templates/admin_marketing.html'),
                 ('seo-audit', 'SEO Audit', 'seo', 'templates/admin_seo_audit.html'),
                 ('content-interact-test', 'ContentInteract & My Study Notes — Test Plan', 'qa', 'docs/tests/content_interact_test.md'),
+                ('cbct-smart-reporter', 'CBCT Smart Reporter — Dentoalveolar Module', 'technical', 'docs/CBCT_SMART_REPORTER.md'),
             ]
             # One-time cleanup: remove old duplicates + stale template docs for fresh re-extraction
             # Sentinel: only run if the sentinel doc doesn't exist yet
@@ -2037,6 +2038,35 @@ match specific statistical claims to paper abstracts.</p>
                         _cnt_doc.content_html = _html
                         _docs_created += 1  # force commit below
                         logger.info('Patched %s doc: TNM calculator count 72 -> 40+', _slug)
+
+            # One-time patch (Dec 2026): AI documentation — CBCT module section +
+            # CMV facts that changed (Gemini 2.5 Flash retired; paid tier; key in header).
+            _ai_doc3 = _AD.query.filter_by(slug='ai-documentation').first()
+            if _ai_doc3 and 'CBCT Smart Reporter (Dentoalveolar)' not in (_ai_doc3.content_html or ''):
+                _html = _ai_doc3.content_html or ''
+                for _old, _new in (
+                    ('Gemini 2.5 Flash (Google AI)',
+                     'Gemini 3.5 Flash-Lite (Google AI; fallback 2.5 Flash-Lite; env GEMINI_CMV_MODELS)'),
+                    ('generativelanguage.googleapis.com/v1beta (free tier: 15 RPM, 1500 RPD)',
+                     'generativelanguage.googleapis.com/v1beta (paid prepay tier; key sent in x-goog-api-key header; HTTP 402 = credits exhausted)'),
+                    ('<td>$0 (free tier)</td>', '<td>Paid tier — fractions of a cent per check</td>'),
+                ):
+                    _html = _html.replace(_old, _new)
+                _html += """
+<h3>CBCT Smart Reporter (Dentoalveolar)</h3>
+<table class="table table-sm">
+<tr><td><strong>Prompts</strong></td><td>CBCT_ASSIST_SYSTEM_PROMPT / CBCT_ASSIST_PROMPT (ai_smart_reporter.py); per-case frameworks from cbct_frameworks.py</td></tr>
+<tr><td><strong>Models</strong></td><td>Opus 4.6 finalize (system prompt prompt-cached), Sonnet 4.6 follow-ups, Haiku 4.5 proofread (CBCT addendum)</td></tr>
+<tr><td><strong>Error net</strong></td><td>AI claim-by-claim pass + deterministic validator (cbct_validator.py) + Gemini second read (cbct_second_read.py, gemini-3.8-flash, ~$0.006/report)</td></tr>
+<tr><td><strong>Endpoints</strong></td><td>/api/smart-reporter/ai-assist (is_cbct), /api/smart-reporter/cbct-second-read (background), quick-review / generate-tree / transcribe (CBCT-aware)</td></tr>
+<tr><td><strong>Output</strong></td><td>Lean 'review' block: must_check, surgeon_checklist, differentials, teaching_point (-41% output tokens)</td></tr>
+<tr><td><strong>Tests</strong></td><td>tests/test_cbct_*.py (61 unit); live regression opt-in RUN_LIVE_CBCT=1</td></tr>
+</table>
+<p>Full details: Docs Hub &rarr; <em>CBCT Smart Reporter — Dentoalveolar Module</em>.</p>
+"""
+                _ai_doc3.content_html = _html
+                _docs_created += 1  # force commit below
+                logger.info('Patched ai-documentation doc: CBCT section + CMV facts (Dec 2026)')
 
             if _docs_created:
                 db.session.commit()
