@@ -477,7 +477,9 @@ def apply_validation(parsed, draft='', clinical_question=''):
     fill-ins, auto-corrects closed-table classification errors in report_text,
     and guarantees every placeholder has a chip. Returns the list of issues.
     """
-    report = parsed.get('report_text') or ''
+    full_report = parsed.get('report_text') or ''
+    report_head, report = split_referral(full_report)
+    _draft_head, draft = split_referral(draft)
     warnings = list(parsed.get('soft_warnings') or [])
     fill_ins = list(parsed.get('fill_ins') or [])
     corrections = list(parsed.get('corrections') or [])
@@ -523,7 +525,7 @@ def apply_validation(parsed, draft='', clinical_question=''):
         else:
             warn(iss['message'])
 
-    parsed['report_text'] = report
+    parsed['report_text'] = report_head + report if full_report else full_report
     parsed['fill_ins'] = fill_ins
     parsed['corrections'] = corrections
     parsed['soft_warnings'] = warnings
@@ -544,6 +546,39 @@ _SECTION_END = re.compile(
     r'^\s*(findings|report|radiology\s+report|impression|comment|conclusion)\b\s*:?', re.IGNORECASE)
 
 
+def split_referral(text):
+    """Split text into (referral_section, rest).
+
+    The referral section ('Questions for the Radiologist' etc.) is the
+    referrer's words, kept unchanged at the top of the report. It must not be
+    validated as findings (its tooth would always 'match' the question) and
+    must never be turned into chips.
+    """
+    lines = (text or '').split('\n')
+    for i, line in enumerate(lines):
+        if not _CQ_HEADINGS.match(line):
+            continue
+        j = i + 1
+        inline = bool(_CQ_HEADINGS.match(line).group(2).strip())
+        seen_content = inline
+        # "Heading: question text" on one line — the section is that line only;
+        # otherwise the findings that follow would be swallowed into it.
+        while not inline and j < len(lines):
+            nxt = lines[j]
+            if _SECTION_END.match(nxt) or _CQ_HEADINGS.match(nxt):
+                break
+            if not nxt.strip():
+                if seen_content:
+                    break
+            else:
+                seen_content = True
+            j += 1
+        head = '\n'.join(lines[:j])
+        rest = '\n'.join(lines[j:])
+        return head + ('\n' if rest else ''), rest
+    return '', text or ''
+
+
 def extract_clinical_question(draft):
     """Return the referral question text found under a recognised heading, or ''."""
     lines = (draft or '').splitlines()
@@ -552,7 +587,7 @@ def extract_clinical_question(draft):
         if not m:
             continue
         collected = [m.group(2).strip()] if m.group(2).strip() else []
-        for nxt in lines[i + 1:]:
+        for nxt in ([] if collected else lines[i + 1:]):
             if _SECTION_END.match(nxt) or _CQ_HEADINGS.match(nxt):
                 break
             if not nxt.strip():

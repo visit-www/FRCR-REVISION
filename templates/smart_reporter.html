@@ -2819,6 +2819,15 @@ document.addEventListener('DOMContentLoaded', function() {
         state.aiAssistInsights = {};
         state.hardBlockers = [];
         state.softWarnings = [];
+        // Clear a CQ that was auto-detected from the previous pasted draft
+        // (a CQ the user typed is left alone).
+        if (state._cqAutoDetected) {
+            var _cqB = document.getElementById('ctxBarCQ');
+            var _cqI = document.getElementById('inputClinicalQuestion');
+            if (_cqB && _cqB.textContent.trim() === state._cqAutoDetected) _cqB.textContent = '';
+            if (_cqI && _cqI.value.trim() === state._cqAutoDetected) _cqI.value = '';
+            state._cqAutoDetected = '';
+        }
         state.reportActionHistory = [];
         state.anatomySnippetHistory = [];
         var _anatHist = document.getElementById('anatomyHistory');
@@ -3918,11 +3927,15 @@ document.addEventListener('DOMContentLoaded', function() {
         var _effectiveQuestion = _isRegenMode
             ? 'Rewrite and finalize the full report with the following changes: ' + question
             : question;
+        // An auto-detected CQ (from a pasted draft) is not user input: send it
+        // empty so the server re-reads the question from the current draft.
+        var _cqToSend = ctx.clinicalQuestion;
+        if (state._cqAutoDetected && _cqToSend === state._cqAutoDetected) _cqToSend = '';
         const assistPayload = {
             question: _effectiveQuestion,
             report_text: getCurrentReportText(),
             has_finalized_report: state.hasReceivedFinalizedReport,
-            clinical_question: ctx.clinicalQuestion,
+            clinical_question: _cqToSend,
             modality: ctx.modality,
             body_section: ctx.bodySection,
             use_opus: _useOpus,
@@ -3983,6 +3996,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 var _cqIn = document.getElementById('inputClinicalQuestion');
                 if (_cqBar && !_cqBar.textContent.trim()) _cqBar.textContent = data.detected_clinical_question;
                 if (_cqIn && !_cqIn.value.trim()) _cqIn.value = data.detected_clinical_question;
+                // Remember it was auto-filled: it is re-detected from the draft on every
+                // call and cleared on a new case, so it can't leak into the next patient.
+                state._cqAutoDetected = data.detected_clinical_question;
             }
             state.aiAssistAnswer = data.answer || '';
 

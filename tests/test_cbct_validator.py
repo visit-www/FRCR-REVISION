@@ -178,3 +178,30 @@ def test_extract_cq_inline_heading():
 
 def test_extract_cq_none():
     assert v.extract_clinical_question('LL8 is mesio-angular.') == ''
+
+
+# ---- referral section is the referrer's text, not findings -------------
+
+def test_laterality_fires_when_question_section_kept_in_report():
+    report = ('Questions for the Radiologist: relationship of LL8 to the ID canal?\n'
+              'LL6-LL7 region is imaged. LR8 is mesio-angular and contacts the ID canal.')
+    parsed = {'report_text': report, 'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft=report,
+                       clinical_question='relationship of LL8 to the ID canal?')
+    assert any('Laterality check' in w for w in parsed['soft_warnings'])
+    assert parsed['report_text'] == report  # referral text untouched
+
+
+def test_referral_section_never_chipped():
+    report = ('Clinical Indications\nlesion UR4 extending mesially towards UR5?\n\n'
+              'Findings\nUR3-UR6 region is imaged. No periapical lesion.')
+    parsed = {'report_text': report, 'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft=report)
+    assert parsed['report_text'] == report
+    assert parsed['fill_ins'] == []
+
+
+def test_split_referral():
+    head, rest = v.split_referral('Questions for the Radiologist\nQ about UL6?\nFindings\nUL6 ok.')
+    assert 'UL6?' in head and rest.startswith('Findings')
+    assert v.split_referral('UL6 ok.') == ('', 'UL6 ok.')
