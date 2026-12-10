@@ -116,6 +116,28 @@ REVIEW_REPORT_SYSTEM_PROMPT = (
     "Output valid JSON only. No markdown fences. No text outside the JSON object."
 )
 
+def is_cbct_context(modality='', body_section='', is_cbct=False):
+    """Dentoalveolar CBCT? Explicit flag OR word-boundary match on modality/region."""
+    mod = (modality or '').lower()
+    bs = (body_section or '').lower()
+    return bool(is_cbct) \
+        or bool(re.search(r'\bcbct\b|\bcone[\s-]?beam\b|\bdentoalveolar\b', mod)) \
+        or bool(re.search(r'\bdental\b|\bdentoalveolar\b', bs))
+
+
+# Appended to the proofreading prompts in CBCT mode, so "fixes" never undo
+# UK dentomaxillofacial house style.
+CBCT_PROOFREAD_ADDENDUM = (
+    "\n\nDENTOALVEOLAR CBCT REPORT — UK dentomaxillofacial house style. Preserve exactly: tooth "
+    "notation UR/UL/LR/LL + 1-8 (permanent) or A-E (deciduous) — never convert to FDI or words; "
+    "dental abbreviations (ID canal, IDC, IDNC, PDL, CEJ, MB2, FOV, MPR, OPG); hedged wording "
+    "('may represent', 'appears', 'equivocal', 'of uncertain significance') — never make it more or "
+    "less certain; 'No further finding of note.'; canal configurations and measurements with their "
+    "axis labels; UK spelling. Do NOT expand dental notation into body-radiology terms. Directional "
+    "terms (mesial, distal, buccal, palatal, lingual) are clinical content — never change them; if "
+    "one looks inconsistent with the tooth number, leave it and do not 'fix' it."
+)
+
 # ---- Quick Check (Layer 0): Lightweight proofreading only ----
 
 QUICK_REVIEW_SYSTEM_PROMPT = (
@@ -1669,7 +1691,25 @@ def generate_radiology_template(clinical_scenario, modality='', body_section='',
 
 # ==================== MAIN GENERATOR ====================
 
-def generate_algorithm_tree(clinical_question, modality, body_section='', resources=None):
+CBCT_TREE_ADDENDUM = (
+    "\nDENTOALVEOLAR CBCT WALKTHROUGH — follow UK dentomaxillofacial reading order, not a body "
+    "organ list: region imaged and absent teeth -> the tooth/lesion in question (identity, position, "
+    "orientation, roots) -> relationship to adjacent roots -> key anatomy for the jaw (ID canal and "
+    "mental foramen in the mandible; antral floor, nasal floor and nasopalatine canal in the maxilla) "
+    "-> alveolar / periodontal bone -> remaining dentition (caries, apical status) -> the rest of the "
+    "volume. Tooth notation UR/UL/LR/LL + 1-8 (A-E deciduous). report_text in UK house style: running "
+    "prose, hedged register, no Hounsfield units, no contrast. lines_tubes_step = restorations and "
+    "appliances in the field (crowns, root fillings, posts, implants, orthodontic appliances), with "
+    "the beam-hardening artefact limitation only as an explicit option. incidental_findings_step = "
+    "incidental findings within a dentoalveolar volume. report_template.technique = CBCT with a "
+    "field-of-view placeholder, no contrast. Keep it compact: AT MOST 10 steps (combine related "
+    "sub-steps), 3-5 options per step, "
+    "one-sentence report_text per option.\n"
+)
+
+
+def generate_algorithm_tree(clinical_question, modality, body_section='', resources=None,
+                            is_cbct=False):
     """
     Generate a structured algorithm tree for interactive scan reading walkthrough.
 
@@ -1684,6 +1724,10 @@ def generate_algorithm_tree(clinical_question, modality, body_section='', resour
         model, token_count, provider
     """
     resource_section = format_resources_for_prompt(resources)
+    if is_cbct:
+        # Reading order + house style only: adding the full case-type frameworks
+        # made trees long enough to hit max_tokens and fail to parse.
+        resource_section += CBCT_TREE_ADDENDUM
 
     user_prompt = TREE_PROMPT_TEMPLATE.format(
         clinical_question=clinical_question,
@@ -1695,7 +1739,7 @@ def generate_algorithm_tree(clinical_question, modality, body_section='', resour
     text, model, tokens = _call_claude(
         system_prompt=TREE_SYSTEM_PROMPT,
         user_prompt=user_prompt,
-        max_tokens=6000,
+        max_tokens=8000 if is_cbct else 6000,
         temperature=0.3,
         timeout=150,
     )
@@ -1770,7 +1814,7 @@ def review_report(report_text):
 
 # ==================== QUICK REVIEW (Layer 0) ====================
 
-def quick_review(report_text):
+def quick_review(report_text, is_cbct=False):
     """
     Lightweight proofreading: spelling, grammar, phrasing only.
     Uses Haiku for cost efficiency. No clinical assessment.
@@ -1783,7 +1827,7 @@ def quick_review(report_text):
     user_prompt = QUICK_REVIEW_PROMPT.format(report_text=report_text)
 
     text, model, tokens = _call_claude(
-        system_prompt=QUICK_REVIEW_SYSTEM_PROMPT,
+        system_prompt=QUICK_REVIEW_SYSTEM_PROMPT + (CBCT_PROOFREAD_ADDENDUM if is_cbct else ''),
         user_prompt=user_prompt,
         model=haiku_model,
         max_tokens=2000,
@@ -2010,9 +2054,7 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
     # "acci-dental", routing general reports to the dental prompt.
     _mod_l = (modality or '').lower()
     _bs_l = (body_section or '').lower()
-    effective_cbct = bool(is_cbct) \
-        or bool(re.search(r'\bcbct\b|\bcone[\s-]?beam\b|\bdentoalveolar\b', _mod_l)) \
-        or bool(re.search(r'\bdental\b|\bdentoalveolar\b', _bs_l))
+    effective_cbct = is_cbct_context(modality, body_section, is_cbct)
 
     # Clinical question pasted inside the draft (UK reports carry a
     # "Questions for the Radiologist" / "Clinical Indications" section). Use it

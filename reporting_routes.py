@@ -2756,9 +2756,15 @@ def smart_reporter_generate_tree():
 
     modality = (data.get('modality') or '').strip()
     body_section = (data.get('body_section') or '').strip()
+    from ai_smart_reporter import is_cbct_context
+    tree_is_cbct = is_cbct_context(modality, body_section, data.get('is_cbct', False))
 
     # --- Cache lookup: check for existing ReportingAlgorithm with matching slug ---
+    # CBCT walkthroughs are cached separately so a general-radiology tree for the
+    # same question is never reused for a dental scan (and vice versa).
     cache_slug = re.sub(r'[^a-z0-9]+', '-', clinical_question.lower()).strip('-')
+    if cache_slug and tree_is_cbct:
+        cache_slug = 'cbct-' + cache_slug
     cached_template = None
     if cache_slug:
         cached_template = ReportingAlgorithm.query.filter_by(
@@ -2795,6 +2801,7 @@ def smart_reporter_generate_tree():
             clinical_question=clinical_question,
             modality=modality,
             body_section=body_section,
+            is_cbct=tree_is_cbct,
         )
     except Exception as exc:
         logger.error(f"Smart Reporter tree generation failed: {exc}")
@@ -2957,8 +2964,10 @@ def smart_reporter_quick_review():
         return err
 
     try:
-        from ai_smart_reporter import quick_review, SmartReporterError
-        result = quick_review(report_text=report_text)
+        from ai_smart_reporter import quick_review, SmartReporterError, is_cbct_context
+        result = quick_review(report_text=report_text,
+                              is_cbct=is_cbct_context(data.get('modality'), data.get('body_section'),
+                                                      data.get('is_cbct', False)))
     except Exception as exc:
         logger.error(f"Smart Reporter quick review failed: {exc}")
         return jsonify({'error': f'Quick review failed: {exc}'}), 500
@@ -5600,6 +5609,15 @@ GROQ_WHISPER_PROMPT = (
     'pneumothorax, haemothorax, consolidation, atelectasis, bronchiectasis, '
     'IMPRESSION, FINDINGS, CLINICAL INFORMATION, TECHNIQUE, COMPARISON'
 )
+# CBCT mode: Whisper's prompt biases spelling toward the words it contains, so
+# a body-radiology vocabulary mis-hears dental dictation ("LL8", "mesio-angular").
+GROQ_WHISPER_PROMPT_CBCT = (
+    'Dental CBCT report, UK. Teeth: UR8, UL3, LL8, LR6, URC. '
+    'periapical, pericoronal, mesio-angular, disto-angular, buccal, palatal, lingual, '
+    'mesial, distal, ID canal, mental foramen, antral floor, nasopalatine canal, PDL, '
+    'lamina dura, MB2, Vertucci, dilaceration, hypercementosis, ankylosis, resorption, '
+    'mesiodens, odontome, cementoblastoma, enostosis, root filled. No further finding of note.'
+)
 MAX_AUDIO_SIZE_MB = 25  # Groq limit
 
 
@@ -5649,7 +5667,9 @@ def smart_reporter_transcribe():
                 'model': GROQ_WHISPER_MODEL,
                 'language': 'en',
                 'response_format': 'text',
-                'prompt': GROQ_WHISPER_PROMPT,
+                'prompt': (GROQ_WHISPER_PROMPT_CBCT
+                           if str(request.form.get('is_cbct', '')).lower() in ('1', 'true')
+                           else GROQ_WHISPER_PROMPT),
             },
             timeout=30,
         )

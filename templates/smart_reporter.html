@@ -1775,6 +1775,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 clinical_question: clinicalQuestion,
                 modality: modality,
                 body_section: bodySection,
+                is_cbct: _isCbctActive(modality, bodySection),
             }),
             signal: activeAIController.signal,
         })
@@ -3279,11 +3280,15 @@ document.addEventListener('DOMContentLoaded', function() {
         cancelAIRequest();
         activeAIController = new AbortController();
 
+        var _qrCtx = _getClinicalContext();
         fetch('/api/smart-reporter/quick-review', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 report_text: text,
+                modality: _qrCtx.modality,
+                body_section: _qrCtx.bodySection,
+                is_cbct: _qrCtx.isCbct,
             }),
             signal: activeAIController.signal,
         })
@@ -7663,6 +7668,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 clinical_question: clinicalQuestion,
                 modality: modality,
                 body_section: bodySection,
+                is_cbct: _isCbctActive(modality, bodySection),
             }),
             signal: activeAIController.signal,
         })
@@ -8214,6 +8220,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const blob = new Blob(_audioChunks, { type: mimeType });
         const formData = new FormData();
         formData.append('audio', blob, 'dictation.' + ext);
+        try { if (_getClinicalContext().isCbct) formData.append('is_cbct', '1'); } catch (e) {}
 
         try {
             const resp = await fetch('/api/smart-reporter/transcribe', {
