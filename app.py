@@ -2069,6 +2069,42 @@ match specific statistical claims to paper abstracts.</p>
                 _docs_created += 1  # force commit below
                 logger.info('Patched ai-documentation doc: CBCT section + CMV facts (Dec 2026)')
 
+            # One-time patch (10 Dec 2026, evening): CBCT real-case fixes. Appends,
+            # never overwrites, so admin edits made in the browser are kept.
+            _cbct_doc = _AD.query.filter_by(slug='cbct-smart-reporter').first()
+            if _cbct_doc and 'Fix with AI' not in (_cbct_doc.content_html or ''):
+                _cbct_doc.content_html = (_cbct_doc.content_html or '') + """
+<h2>Update: real-case fixes (10 December 2026, evening)</h2>
+<ul>
+<li><strong>Correct, never delete.</strong> A wrongly worded observation (e.g. a nerve described as seen) is re-worded, never removed, and its surgical risk stays in the Comment.</li>
+<li><strong>8th error class: modality visibility.</strong> Soft tissue (nerves, vessels) is not seen on CBCT; the claim is re-expressed as the bony correlate. A named-but-invisible structure gets identity options of corticated structures (mylohyoid groove or bridged canal, accessory mandibular canal, nutrient canal, or 'no distinct structure').</li>
+<li><strong>Contradictions:</strong> only when both statements cannot be true of the same tissue at the same site (lamina dura loss with no root resorption is not a contradiction); descriptors per root are tested pairwise.</li>
+<li><strong>Comment risk wording:</strong> one hedged phrase per risk category, including root form (curvature, dilaceration, hooked/comma apex: surgical difficulty, root fracture, retained apex). Curvature is described, never graded by an unmeasured angle.</li>
+<li><strong>Precedence:</strong> removing advice to the clinician keeps the risk inside it; a referral question the draft does not answer is always a chip, never a stated (positive or negative) finding; clinical-only properties (patency, vitality, mobility) are flagged.</li>
+<li><strong>The report speaks only to the referrer:</strong> no em dashes (labels take a colon), no text addressed to the trainee, no instructions to clinicians.</li>
+<li><strong>Validator additions:</strong> reviewer/clinician-directed sentences become a "Rewrite or remove" chip; negative findings absent from the draft become a "Not in your draft" chip.</li>
+<li><strong>Surgeon's checklist:</strong> every not-stated item has a "How to assess" line; stated items fold away.</li>
+<li><strong>Second read:</strong> flags persist until the next report (previously cleared when corrections were resolved); Gemini also checks for dropped observations and false contradictions.</li>
+<li><strong>Fix with AI</strong> (cbct_repair.py, POST /api/smart-reporter/cbct-repair): Sonnet turns each second-read flag into a chip in the current text; applies only where the flagged text still exists; flags Claude disputes stay visible with its reason. About $0.01 per click, 30 per user per hour.</li>
+<li><strong>Rejected:</strong> extended thinking on the Opus Finalize call (one call exceeded 240 s against the 300 s limit).</li>
+<li><strong>Tests:</strong> 78 unit tests; live regression 10 synthetic cases.</li>
+</ul>
+"""
+                _docs_created += 1  # force commit below
+                logger.info('Patched cbct-smart-reporter doc: real-case fixes (10 Dec 2026)')
+            _ai_doc4 = _AD.query.filter_by(slug='ai-documentation').first()
+            if _ai_doc4 and 'cbct-repair' not in (_ai_doc4.content_html or ''):
+                _ai_doc4.content_html = (_ai_doc4.content_html or '') + """
+<h4>CBCT: Fix with AI (Dec 2026)</h4>
+<table class="table table-sm">
+<tr><td><strong>Endpoint</strong></td><td>/api/smart-reporter/cbct-repair (trainee-triggered button on second-read warnings)</td></tr>
+<tr><td><strong>Model</strong></td><td>claude-sonnet-4-6 via call_claude; cost tracked as 'cbct_repair' (~$0.01 per click); 30/h/user; PII check</td></tr>
+<tr><td><strong>Behaviour</strong></td><td>Gemini flags turned into chips in the current report text (cbct_repair.py); deterministic patch application; validator re-run</td></tr>
+</table>
+"""
+                _docs_created += 1  # force commit below
+                logger.info('Patched ai-documentation doc: CBCT Fix with AI (Dec 2026)')
+
             if _docs_created:
                 db.session.commit()
                 logger.info('Auto-synced %d admin documents from manifest', _docs_created)

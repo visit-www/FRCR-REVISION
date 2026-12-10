@@ -1,6 +1,6 @@
 # CBCT Smart Reporter — Dentoalveolar Module
 
-*Last updated: 10 December 2026. Covers the December 2026 audit and the seven improvement phases (all live in production).*
+*Last updated: 10 December 2026 (evening). Covers the December 2026 audit, the seven improvement phases and the real-case fixes that followed (all live in production).*
 
 ## 1. What it is
 
@@ -17,14 +17,19 @@ A specialised path inside the Smart Reporter for dentoalveolar Cone Beam CT repo
 | 3 | Opus (finalize) / Sonnet (follow-ups) with the CBCT system prompt (prompt-cached) | `ai_smart_reporter.py` → `CBCT_ASSIST_SYSTEM_PROMPT`, `CBCT_ASSIST_PROMPT` |
 | 4 | Response parsed; lean `review` block mapped onto insights | `_parse_assist_response` |
 | 5 | Deterministic error-detection net runs on the draft **and** the output | `cbct_validator.apply_validation` |
-| 6 | Report shown; Gemini second read runs in the background → "Second read ✓ / ⚠ n" badge | `cbct_second_read.py`, `/api/smart-reporter/cbct-second-read` |
+| 6 | Report shown; Gemini second read runs in the background → "Second read ✓ / ⚠ n" badge; flags stay until the next report | `cbct_second_read.py`, `/api/smart-reporter/cbct-second-read` |
+| 7 | Optional: trainee clicks **Fix with AI** → Claude turns each flag into a chip in the current text | `cbct_repair.py`, `/api/smart-reporter/cbct-repair` |
 
 ## 3. Report conventions (house style)
 
 - Tooth notation UR/UL/LR/LL + 1-8 (deciduous A-E); FDI / Universal translated.
 - Running prose, hedged register; per-site or per-tooth headings allowed for multi-site reports; trainee's key-image captions kept.
 - Order: referral section (kept, if in the draft) → `[courtesy line]` → region imaged + absent teeth → findings → "No further finding of note." → optional `Comment:` → verbatim boilerplate → `[image disclaimer]`.
-- **Comment risk wording:** one hedged phrase for the surgeon when stated features carry a recognised risk (e.g. "features associated with an increased risk of inferior alveolar nerve injury"). Never prescribes treatment; suspected malignancy → urgent referral / biopsy advised.
+- **Comment risk wording:** one hedged phrase **per risk category** the stated features support, per tooth: nerve (ID canal signs; lingual nerve via the lingual plate), root form (curvature, dilaceration, hooked/comma apex, hypercementosis → surgical difficulty, root fracture, retained apex), adjacent tooth, lingual plate fracture / displacement, oroantral. Root curvature is described (level, direction, shape), never graded by an angle the trainee did not measure (only endodontic scales such as Schneider exist; none is validated for extraction). Never prescribes treatment; suspected malignancy → urgent referral / biopsy advised.
+- **Correct, never delete:** a wrongly worded observation is re-worded, and its risk stays in the Comment. Removing an instruction to the clinician keeps the risk inside it.
+- **The report speaks only to the referrer:** no text addressed to the trainee/reviewer ("should be confirmed", "if confirmed"), no instructions to clinicians ("the surgeon should…"), no em dashes (tooth labels take a colon).
+- **Unanswered referral question** (e.g. "any crack?" when the draft is silent) → always an options chip, never a stated positive or negative finding.
+- **Clinical-only properties** (patency, vitality, mobility, probing depth) cannot be judged on CBCT → terminology chip.
 - Never invents findings, states, teeth or measurements; never changes a finding's category or certainty (a widened PDL stays a widened PDL); contradictions are offered as options, never resolved by the AI.
 
 ## 4. Output schema (CBCT only)
@@ -32,11 +37,11 @@ A specialised path inside the Smart Reporter for dentoalveolar Cone Beam CT repo
 `report_text`, `fill_ins` (hints ≤ 30 words), `corrections` (substantive only: notation / terminology / anatomy / consistency / side), `answer` (only for a question asked, a referral assumption, or an unexplained change; ≤ 120 words), and `review`:
 
 - `must_check` — ≤ 5 ranked questions shown as **"Check before signing"**
-- `surgeon_checklist` — surgical referrals only; each item *stated* or *not stated* (a question)
+- `surgeon_checklist` — surgical referrals only; each item *stated* or *not stated* (a question). Every not-stated item carries **How to assess** (plane, landmarks; class definitions for classifications). Stated items fold away in the panel.
 - `differentials` — ≤ 3, only when a lesion was described
 - `teaching_point` — ≤ 2 sentences, from this case
 
-Rule: **one place per point** — nothing is repeated across fields. Result: −41% output tokens vs the July prompt on the 8-case test set.
+Rule: **one place per point** — nothing is repeated across fields; a point with a chip appears only as that chip. Result: −41% output tokens vs the July prompt on the 8-case test set.
 
 ## 5. Case-type frameworks (`cbct_frameworks.py`)
 
@@ -50,9 +55,12 @@ Selection: from the clinical question first; only strong case-type words from th
 
 Principle: catch **classes** of error, never patch individual examples.
 
-1. **Main AI** — mandatory claim-by-claim verification against 7 classes: direction, anatomical existence, identity / laterality, terminology (definition vs context), classification (closed tables only), measurement, internal logic.
-2. **Deterministic validator** (`cbct_validator.py`, no AI) — a dental coordinate model checks any tooth-to-tooth direction (deciduous and midline included), structures in the wrong jaw (including tooth-less sentences in a single-jaw report), palatal vs lingual, tooth absent-then-described, clinical-question side/jaw mismatch, Vertucci type vs canal pattern (auto-corrected), axis-label count, digits inside placeholders, placeholders without chips. Impossible phrases become a chip offering each plausible reading + the original. The referral section is never checked or chipped.
-3. **Gemini second reader** (`cbct_second_read.py`) — independent model gets the draft + every output field; checks faithfulness to the draft, direction, anatomy, laterality, terminology, classification (same tables), facts, measurement, logic. ≤ 6 flags → amber warnings.
+1. **Main AI** — mandatory claim-by-claim verification against 8 classes: direction, anatomical existence, identity / laterality, terminology (definition vs context), classification (closed tables only), measurement, internal logic (conflict only if both cannot be true of the **same tissue at the same site**; descriptors collected per root and tested pairwise), **modality visibility** (soft tissue such as nerves is not seen on CBCT → re-expressed as the bony correlate; a named-but-invisible structure → identity options of corticated structures, e.g. mylohyoid groove / bridged canal, accessory mandibular canal, nutrient canal, or 'no distinct structure').
+2. **Deterministic validator** (`cbct_validator.py`, no AI) — a dental coordinate model checks any tooth-to-tooth direction (deciduous and midline included), structures in the wrong jaw (including tooth-less sentences in a single-jaw report), palatal vs lingual, tooth absent-then-described, clinical-question side/jaw mismatch, Vertucci type vs canal pattern (auto-corrected), axis-label count, digits inside placeholders, placeholders without chips. Impossible phrases become a chip offering each plausible reading + the original. Also: **reviewer- or clinician-directed sentences** → "Rewrite or remove" chip; **negative findings the draft never mentions** ("no fracture line identified") → "Not in your draft" chip ('rest normal' drafts and the house closing line excluded); tooth-label em dashes → colons. The referral section is never checked or chipped.
+3. **Gemini second reader** (`cbct_second_read.py`) — independent model gets the draft + every output field; checks faithfulness to the draft (added **and dropped** observations/risks), direction, anatomy / visibility, laterality, terminology, classification (same tables), facts, measurement, logic (including false contradictions raised by the AI). ≤ 6 flags → amber warnings that persist until the next report.
+4. **Fix with AI** (`cbct_repair.py`, trainee-triggered) — Sonnet returns patches; each flag becomes a chip in the CURRENT editor text (insert/remove line for a dropped risk, options for an invented or wrong statement). Patches apply only where the flagged text still exists; the validator then re-runs. Flags Claude judges not a problem stay visible with Claude's reason. ≈ $0.01 per click, 30/h/user.
+
+Why two models: the writer (Claude, ~100 house rules) misses what a checker with one job (compare draft vs output) catches; detection and repair are split so the trainee always decides.
 
 **Classification tables (copied, never recalled):** Vertucci I 1-1, II 2-1, III 1-2-1, IV 2-2, V 1-2, VI 2-1-2, VII 1-2-1-2, VIII 3-3; Winter; Pell & Gregory; Ericson & Kurol.
 
@@ -71,6 +79,7 @@ Principle: catch **classes** of error, never patch individual examples.
 | Follow-ups | `claude-sonnet-4-6` | |
 | Proofread | `claude-haiku-4-5` | |
 | Second read | `gemini-3.8-flash` → fallbacks | ≈ $0.006 per report (≈ $0.012 from 1 Jan 2027); env `GEMINI_SECOND_READ_MODELS` |
+| Fix with AI | `claude-sonnet-4-6` | ≈ $0.01 per click |
 | General CMV | `gemini-3.5-flash-lite` → `gemini-2.5-flash-lite` | env `GEMINI_CMV_MODELS` (`gemini-2.5-flash` retired 1 Dec 2026) |
 
 - Gemini is on the **paid (prepay) tier**: if prepaid credit reaches $0, every key on the billing account returns HTTP 402 — the badge then shows "Second read unavailable: billing credits exhausted".
@@ -79,8 +88,8 @@ Principle: catch **classes** of error, never patch individual examples.
 
 ## 9. Testing
 
-- Unit tests (no API calls): `tests/test_cbct_validator.py`, `test_cbct_frameworks.py`, `test_cbct_second_read.py`, `test_cbct_detection.py` — 61 tests; zero false positives on the 8 UK example reports.
-- Live regression (opt-in, ~$1-2): `RUN_LIVE_CBCT=1 python3 -m pytest tests/test_cbct_live_regression.py --noconftest -s` — 8 anonymised synthetic drafts, one per error class. Run before shipping any prompt change.
+- Unit tests (no API calls): `tests/test_cbct_validator.py`, `test_cbct_frameworks.py`, `test_cbct_second_read.py`, `test_cbct_detection.py`, `test_cbct_repair.py` — 78 tests; zero false positives on the 8 UK example reports.
+- Live regression (opt-in, ~$1-2): `RUN_LIVE_CBCT=1 python3 -m pytest tests/test_cbct_live_regression.py --noconftest -s` — 10 anonymised synthetic drafts (one per error class, plus a visibility / correct-not-delete case and an unanswered-referral endo case). Run before shipping any prompt change.
 - Never use real patient reports in tests.
 
 ## 10. Evidence base
@@ -92,4 +101,6 @@ Patel & Harvey, *Guidelines for reporting on CBCT scans* (Int Endod J); EADMFR b
 - The AI's own claim-by-claim pass is an instruction, not a guarantee — the deterministic layer and Gemini are the safety nets.
 - Gemini occasionally raises pedantic method flags.
 - Haiku proofreading may still expand "MB2".
-- Frontend panels (checklist, Check before signing, second-read badge, CQ auto-fill, CBCT dictation) need a browser walk-through after each UI change.
+- Frontend panels (checklist, Check before signing, second-read badge, Fix with AI, CQ auto-fill, CBCT dictation) need a browser walk-through after each UI change; hard-refresh after a deploy.
+- Extended thinking on the Opus Finalize call was trialled and rejected: a single call exceeded 240 s against the 300 s Vercel limit. Revisit only with a streaming Finalize.
+- Rule collisions are the main remaining risk: fix new failures with precedence clauses on existing rules, not new rules.
