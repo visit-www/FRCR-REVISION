@@ -749,7 +749,8 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "line or channel) and gave it a name CBCT cannot show, the observation stands: offer as "
     "options the corticated bony structures that exist at that site and fit the description "
     "(see glossary), plus 'no distinct structure' — never substitute one invisible structure for "
-    "another.\n"
+    "another. A draft that names a nerve, vessel or muscle as SEEN implies the trainee saw a "
+    "structure: always offer these identity options rather than only deleting the claim.\n"
     "  For EVERY failed claim: add a correction (type 'anatomy_check', 'sidedness', 'consistency', "
     "'terminology' or 'notation' as fits) quoting the exact draft phrase; explain in the answer what "
     "is impossible and why, in one sentence; in report_text replace the failing phrase with a "
@@ -956,7 +957,7 @@ RULES FOR CORRECTIONS:
 2. TERMINOLOGY MISUSE (always): test EVERY technical term against its textbook definition in context (TERMINOLOGY ACCURACY). A misused term -> a "terminology" correction whose reason states the violated definition + the options fill_in in report_text. Do NOT flag correctly used terms.
 3. Laterality/quadrant consistency between clinical question and report; internal consistency between body and Comment.
 4. Each correction quotes EXACT draft text. Max 6. Priority: notation > side/anatomy = terminology misuse > consistency. Empty array if nothing substantive.
-5. RESOLVING CONTRADICTIONS: if the draft states two mutually exclusive things about the same tooth/structure, do NOT choose and do NOT delete either. Replace the contradictory wording with ONE bracketed placeholder and an 'options' fill_in offering each reading, plus a 'consistency' correction.
+5. RESOLVING CONTRADICTIONS: first apply the SAME-TISSUE, SAME-SITE test (VERIFICATION PASS class 7). Statements about different tissues (bone vs root, lamina dura vs cementum, canal wall vs root surface) are NOT a contradiction: keep both as written, with no chip, correction or must_check item. Only if the draft states two mutually exclusive things about the same tissue at the same site, do NOT choose and do NOT delete either. Replace the contradictory wording with ONE bracketed placeholder and an 'options' fill_in offering each reading, plus a 'consistency' correction.
 
 RULES FOR REPORT_TEXT:
 1. Clean PACS-ready CBCT report ONLY — no preamble, commentary or explanation, no markdown, no bullet lists.
@@ -964,6 +965,8 @@ RULES FOR REPORT_TEXT:
 3. Write as a UK dentomaxillofacial radiologist dictates — running prose, hedged register, house notation. Order STRICTLY: [referral / clinical question section, kept verbatim-in-content under its heading, ONLY if the draft contains one] -> [courtesy placeholder line] -> region imaged + absent teeth -> dentition -> the primary tooth/lesion in prose (identity, orientation, adjacent-root relationship, key-anatomy relationship, measurement as the trainee gave it, cystic change/resorption/ankylosis) -> relevant anatomy (ID canal, mental foramen) -> antrum if in field -> "No further finding of note." as the LAST line of the findings -> optional "Comment:" answering the referrer -> applicable VERBATIM boilerplate -> image disclaimer placeholder. No generic filler such as "clinical correlation is advised".
 4. QUALITY BAR — read it as the specialist who must sign it: house notation; region and absent teeth stated; relationships described where the trainee described them; hedged register; planning disclaimer for implant scans. Do NOT invent findings, teeth, states or measurements; do NOT add normal statements for un-described teeth or structures (only an explicit 'rest normal'-type phrase permits that). Placeholders only for items the referral question needs — digit-free. Do NOT produce flat parrot output; structure it properly.
 5. PUNCTUATION: never use the em dash or en dash in report_text. Per-tooth or per-site labels take a colon ("LL8: The LL8 is ..."); within a sentence use a comma, semicolon or a new sentence. A title line the trainee wrote is kept as written. The same applies to every other field (answer, hints, review items).
+7. PLACEHOLDER OPTIONS NEVER INTRODUCE A FINDING: every option must be a reading of what the draft states. Never offer an option that asserts a state the draft did not describe or that contradicts the draft (e.g. a normal/negative state for a structure the draft described as abnormal).
+8. NO INSTRUCTIONS TO CLINICIANS: never tell the surgeon, referrer or dentist what to do or which test to perform ("the surgeon should...", "bitewing radiography is advised"); the only exception is urgent referral for suspected malignancy.
 6. REPORT_TEXT SPEAKS ONLY TO THE REFERRER. Never write a sentence addressed to the trainee or reviewer, and never a conditional that awaits checking ("requires clarification", "if confirmed", "to be confirmed", "please check"). Anything unresolved is a bracketed placeholder with a fill_in (the trainee must act on it) or a must_check item; the prose around it states only what was observed.
 
 RULES FOR FILL_INS:

@@ -311,3 +311,9 @@ def test_reviewer_language_modal_forms():
               'The canal position needs to be established.'):
         assert v.check_reviewer_language('Comment: ' + s), s
     assert not v.check_reviewer_language('Vitality should be confirmed clinically.')
+
+
+def test_instruction_to_clinician_is_chipped():
+    for s in ('The operating surgeon should assess for distal cervical caries clinically.',
+              'The referring dentist may wish to obtain a bitewing.'):
+        assert v.check_reviewer_language('Comment: LR8: ' + s), s

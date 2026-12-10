@@ -455,6 +455,7 @@ _REVIEWER_LANG = re.compile(
     r"|\bTBC\b"
     r"|\bplease\s+(?:confirm|check|verify|clarify|review|select)\b"
     r"|\btrainee\b"
+    r"|\b(?:the\s+)?(?:operating\s+|referring\s+|treating\s+)?(?:surgeon|clinician|referrer|dentist|practitioner)\s+(?:should|must|may\s+wish\s+to|is\s+advised\s+to)\b"
     r"|\b(?:in|from|per)\s+the\s+draft\b"
     r"|\b(?:check|verify|confirm)\s+(?:on\s+)?the\s+images\b"
     r"|\bunclear\s+from\s+the\s+(?:draft|description|report)\b",
