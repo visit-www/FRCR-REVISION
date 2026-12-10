@@ -133,7 +133,7 @@ CBCT_PROOFREAD_ADDENDUM = (
     "dental abbreviations (ID canal, IDC, IDNC, PDL, CEJ, MB2, FOV, MPR, OPG); hedged wording "
     "('may represent', 'appears', 'equivocal', 'of uncertain significance') — never make it more or "
     "less certain; 'No further finding of note.'; canal configurations and measurements with their "
-    "axis labels; UK spelling. Do NOT expand dental notation into body-radiology terms. Directional "
+    "axis labels; UK spelling; correct combining forms (supero-, infero-, postero-, antero-, linguo-, bucco-: never 'superio-' or 'inferio-'). Do NOT expand dental notation into body-radiology terms. Directional "
     "terms (mesial, distal, buccal, palatal, lingual) are clinical content — never change them; if "
     "one looks inconsistent with the tooth number, leave it and do not 'fix' it."
 )
@@ -947,6 +947,7 @@ ONE PLACE PER POINT — the trainee reads every field, so never say the same thi
 - A change to the report appears in report_text; add a correction ONLY for a substantive change (notation, terminology, anatomy, consistency, side) — never for house-style rewording.
 - Something the trainee must choose is a fill_in (its hint explains); something they must check or answer is a review.must_check item or a surgeon_checklist item; knowledge goes in teaching_point.
 - The answer never repeats corrections, fill_in hints or review items.
+- A point that has a chip (fill_in) appears ONLY as that chip: its hint carries the explanation. Do not also list it in the answer or in must_check. The answer in a full report is empty unless the trainee asked a question, a referral assumption is needed, or a change has neither a chip nor a correction.
 
 RULES FOR RESPONSE_TYPE:
 1. "full_report" — when REPORT STATUS is NOT_YET_FINALIZED and the trainee asks you to review, check, finalise, rewrite, redo, or help with their report. You MUST generate the corrected report_text. NEVER return advisory when the trainee wants their report reviewed or corrected.
