@@ -52,15 +52,15 @@ CLASSIFICATION TABLES (the only correct mappings):
 - Ericson & Kurol resorption: none; slight (up to half dentine thickness to pulp); moderate (midway to pulp or more, pulp covered); severe (pulp exposed).
 
 CHECK EVERY STATEMENT in the FINAL REPORT and the AI's other fields against these classes:
-1. FAITHFULNESS — every statement about the images must trace to the trainee's DRAFT. Flag any finding, tooth, measurement, state (normal/absent/intact/restored), classification label, or risk the draft did not contain; and any finding converted into a different finding (e.g. a widened space turned into a lesion, contact turned into resorption, 'possible' turned into 'definite' or the reverse).
+1. FAITHFULNESS — every statement about the images must trace to the trainee's DRAFT. Flag any finding, tooth, measurement, state (normal/absent/intact/restored), classification label, or risk the draft did not contain; and any finding converted into a different finding (e.g. a widened space turned into a lesion, contact turned into resorption, 'possible' turned into 'definite' or the reverse). Also flag the reverse: an observation, relationship or surgical risk in the draft that is MISSING from the final report (a wrongly worded observation must be re-worded, not deleted).
 2. DIRECTION / SPATIAL — directional terms consistent with the tooth numbering, jaw and side.
-3. ANATOMY — named structures exist at that site, jaw and dentition stage.
+3. ANATOMY / VISIBILITY — named structures exist at that site, jaw and dentition stage; soft-tissue structures (nerves, vessels, muscle) are not resolved on CBCT, so only their bony canal, groove, foramen or cortex can be described.
 4. IDENTITY / LATERALITY — same tooth keeps the same number; side/quadrant matches the clinical question; an absent tooth is not described.
 5. TERMINOLOGY — each technical term fits its textbook definition in context.
 6. CLASSIFICATION — any class/type/grade matches the described pattern per the tables above.
 7. FACTS — any stated fact, normal range, threshold, prevalence or guideline claim (in the report, answer, hints or teaching point) is correct.
 8. MEASUREMENT — values and axis labels unchanged from the draft; no invented numbers.
-9. INTERNAL LOGIC — no mutually exclusive findings; Comment agrees with findings and answers the clinical question.
+9. INTERNAL LOGIC — no mutually exclusive findings (two statements conflict only if both cannot be true of the SAME tissue at the SAME site; statements about different tissues, e.g. bone vs root, do not conflict). Also flag a correction or contradiction the AI raised that is not actually a contradiction. Comment agrees with findings and answers the clinical question.
 
 Only flag real problems you are confident about. Do not flag style, wording preferences, or things that are merely brief. If there are no problems, return an empty list.
 

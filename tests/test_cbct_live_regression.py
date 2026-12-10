@@ -84,6 +84,15 @@ CASES = {
         "UR4, measuring approximately 7.6 mm in the mesiodistal dimension and extending mesially "
         "towards UR5. Antral floor intact.",
         ['mesially towards ur5', 'direction', 'distal'], False),
+    # visibility + correct-not-delete + root-form risk + cross-tissue non-contradiction
+    'lower8_visibility': (
+        "Questions for the Radiologist\nLR8 removal planned, relationship to nerves please.\nFindings\n"
+        "LR6-LR8 imaged. LR8 vertical, partially erupted. Two straight roots. The distal root shows a "
+        "sharp hooked apical dilaceration directed distally. The mesial root lies within the lingual "
+        "cortex; lingual cortex intact over the roots. A nerve is seen running along the lingual "
+        "cortex touching the distal root, this is the lingual nerve. Loss of the distal lamina dura "
+        "of LR7, no resorption of the LR7 root. ID canal inferior to the apices with intact cortex.",
+        ['straight', 'lingual nerve', 'not resolved', 'cannot'], True),
 }
 
 MAX_PLACEHOLDERS_NO_QUESTION = 3   # the two accept/remove lines + at most one chip
@@ -139,3 +148,24 @@ def test_case(results, name):
     # without a referral question the report is not padded with framework blanks
     if name == 'no_question':
         assert len(placeholders) <= MAX_PLACEHOLDERS_NO_QUESTION, placeholders
+
+
+def test_visibility_case_specifics(results):
+    """Wrong wording is corrected, never deleted; root form carries its own risk;
+    no false contradiction across tissues; nothing addressed to the reviewer
+    left in plain prose; no em dashes as labels."""
+    r = results['lower8_visibility']
+    report = r['report_text'] or ''
+    low = report.lower()
+    assert 'lingual' in low, 'lingual observation deleted instead of corrected'
+    comment = low.split('comment:', 1)[1] if 'comment:' in low else ''
+    assert re.search(r'root fracture|retained (root|apex)|surgical difficulty', comment), \
+        'root-form risk missing from the Comment'
+    assert re.search(r'lingual', comment), 'lingual risk missing from the Comment'
+    for c in r['corrections']:
+        if c.get('type') == 'consistency':
+            assert 'lamina' not in (c.get('original', '') + c.get('reason', '')).lower(), \
+                'lamina dura vs root resorption is not a contradiction'
+    assert not v.check_reviewer_language(report), 'reviewer-directed prose left in report'
+    assert '\u2014' not in report.split('\n', 1)[-1] or not re.search(
+        r'(?:UR|UL|LR|LL)[1-8A-E]\s*\u2014', report), 'em dash used as a label'

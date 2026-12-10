@@ -441,6 +441,76 @@ def check_measurements(text, is_output=False):
 # Orchestration
 # ---------------------------------------------------------------------------
 
+# Sentences addressed to the reviewer/trainee rather than the referrer. In the
+# report body they look like findings and get copied to PACS unnoticed, so any
+# such sentence outside a placeholder becomes a chip that must be resolved.
+_VERIFY_VERB = r"(?:confirmed|clarified|verified|checked|determined|assessed|established|excluded)"
+_TO_REFERRER = r"(?!\s+(?:clinically|by\s+(?:the\s+)?(?:referring|treating|operating)\b))"
+_REVIEWER_LANG = re.compile(
+    r"\b(?:requires?|needs?|warrants?)\s+(?:further\s+)?(?:clarification|confirmation|checking|verification)\b"
+    + _TO_REFERRER +
+    r"|\b(?:should|must|needs?\s+to|has\s+to|is\s+to|are\s+to|to|yet\s+to)\s+be\s+" + _VERIFY_VERB + r"\b"
+    + _TO_REFERRER +
+    r"|\bif\s+(?:this\s+is\s+|it\s+is\s+|these\s+are\s+)?confirmed\b"
+    r"|\bTBC\b"
+    r"|\bplease\s+(?:confirm|check|verify|clarify|review|select)\b"
+    r"|\btrainee\b"
+    r"|\b(?:in|from|per)\s+the\s+draft\b"
+    r"|\b(?:check|verify|confirm)\s+(?:on\s+)?the\s+images\b"
+    r"|\bunclear\s+from\s+the\s+(?:draft|description|report)\b",
+    re.IGNORECASE)
+
+
+def _outside_brackets(text, pos):
+    return text.count('[', 0, pos) <= text.count(']', 0, pos)
+
+
+def check_reviewer_language(text):
+    """Report-body sentences that speak to the reviewer, not the referrer."""
+    issues = []
+    for m in _REVIEWER_LANG.finditer(text or ''):
+        if not _outside_brackets(text, m.start()):
+            continue
+        starts = [text.rfind('. ', 0, m.start()) + 2, text.rfind('\n', 0, m.start()) + 1]
+        c = text.rfind('Comment: ', 0, m.start())
+        if c >= 0:
+            starts.append(c + len('Comment: '))
+        start = max(starts)
+        lab = re.match(r'(?:UR|UL|LR|LL)\S{0,3}:\s*', text[start:m.start()])
+        if lab:
+            start += lab.end()
+        end = text.find('.', m.end())
+        nl = text.find('\n', m.end())
+        end = len(text) if end < 0 else end + 1
+        if 0 <= nl < end:
+            end = nl
+        span = text[start:end].strip()
+        if not span or '[' in span or ']' in span:
+            continue
+        if any(i['span'] == span for i in issues):
+            continue
+        issues.append({
+            'class': 'reviewer_language', 'span': span,
+            'message': ('Report text addressed to the reviewer, not the referrer ("' + m.group(0)
+                        + '"). Check the images, then rewrite it as a finding or remove it.'),
+        })
+    return issues
+
+
+_LABEL_DASH = re.compile(
+    r'(^|\n|:\s|\.\s)((?:UR|UL|LR|LL)(?:\s?[1-8]|[A-E])\b'
+    r'(?:\s*(?:,|and|to|-)\s*(?:UR|UL|LR|LL)(?:\s?[1-8]|[A-E])\b)*)\s*[\u2014\u2013]\s*(?=[A-Z])')
+
+
+def normalise_label_dashes(text):
+    """'LL8 — The LL8 is...' -> 'LL8: The LL8 is...'. Bracketed spans (chips)
+    are left untouched so placeholders still match their fill-ins."""
+    parts = re.split(r'(\[[^\[\]\n]*\])', text or '')
+    for i in range(0, len(parts), 2):
+        parts[i] = _LABEL_DASH.sub(lambda m: m.group(1) + m.group(2) + ': ', parts[i])
+    return ''.join(parts)
+
+
 def validate_text(text, clinical_question='', is_output=False):
     issues = []
     issues += check_directions(text)
@@ -561,6 +631,23 @@ def apply_validation(parsed, draft='', clinical_question=''):
                  'what you actually saw.)')
         else:
             warn(iss['message'])
+
+    # Reviewer-directed sentences in the body become a chip the trainee must
+    # rewrite or remove, so they cannot be copied to PACS by accident.
+    if report:
+        for iss in check_reviewer_language(report):
+            all_issues.append(iss)
+            ph = '[' + iss['span'] + ']'
+            if iss['span'] in report and ph not in report:
+                report = report.replace(iss['span'], ph)
+                fill_ins.append({
+                    'placeholder': ph, 'label': 'Rewrite or remove', 'type': 'free_text',
+                    'options': [],
+                    'hint': ('This sentence speaks to the reviewer, not the referrer. Check the '
+                             'images, then type the finding as it should read, or remove it.'),
+                })
+            warn(iss['message'])
+        report = normalise_label_dashes(report)
 
     parsed['report_text'] = report_head + report if full_report else full_report
     parsed['fill_ins'] = fill_ins

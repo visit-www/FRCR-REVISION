@@ -2836,6 +2836,7 @@ document.addEventListener('DOMContentLoaded', function() {
         state.aiAssistInsights = {};
         state.hardBlockers = [];
         state.softWarnings = [];
+        state.secondReadFlags = [];
         state._secondReadSeq = (state._secondReadSeq || 0) + 1; // drop any in-flight second read
         if (typeof _setSecondReadBadge === 'function') _setSecondReadBadge('hide');
         // Clear a CQ that was auto-detected from the previous pasted draft
@@ -4094,6 +4095,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Safety blockers (replace on each response — not accumulated)
             state.hardBlockers = data.hard_blockers || [];
             state.softWarnings = data.soft_warnings || [];
+            if (data.response_type === 'full_report') state.secondReadFlags = [];
 
             // RadInsight Peer Review data (if present)
             state.latestPeerReview = data.peer_review || null;
@@ -5363,13 +5365,25 @@ document.addEventListener('DOMContentLoaded', function() {
                 var items = (ins.surgeon_checklist || []).slice().sort(function(a, b) {
                     return (a.status === 'stated') - (b.status === 'stated');
                 });
-                surgList.innerHTML = items.map(function(it) {
+                var _surgLi = function(it) {
                     var stated = it.status === 'stated';
                     var icon = stated ? '<i class="fas fa-check" style="color: var(--brand-success); width: 1em;"></i>'
                                       : '<i class="fas fa-question-circle" style="color: var(--brand-primary); width: 1em;"></i>';
+                    var how = (!stated && it.how)
+                        ? '<div class="small text-muted ms-3"><i class="fas fa-graduation-cap me-1"></i>How to assess: ' + escapeHtml(it.how) + '</div>'
+                        : '';
                     return '<li>' + icon + ' <strong>' + escapeHtml(it.item) + '</strong>' +
-                           (it.note ? ' — ' + escapeHtml(it.note) : '') + '</li>';
-                }).join('');
+                           (it.note ? ': ' + escapeHtml(it.note) : '') + how + '</li>';
+                };
+                var openItems = items.filter(function(it) { return it.status !== 'stated'; });
+                var statedItems = items.filter(function(it) { return it.status === 'stated'; });
+                // Open questions first; items the report already covers fold away
+                // (they only echo the report, so they cost reading time).
+                surgList.innerHTML = openItems.map(_surgLi).join('') +
+                    (statedItems.length
+                        ? '<li><details><summary class="small text-muted">Covered in the report (' + statedItems.length + ')</summary><ul class="ps-3" style="list-style: none;">' +
+                          statedItems.map(_surgLi).join('') + '</ul></details></li>'
+                        : '');
                 surgEl.classList.toggle('d-none', items.length === 0);
             }
             renderInsight('insightCoverage', 'insightCoverageText', ins.clinical_question_coverage);
@@ -5497,11 +5511,14 @@ document.addEventListener('DOMContentLoaded', function() {
             if (res.pii_blocked) { _setSecondReadBadge('error', 'Skipped: patient-identifiable text detected'); return; }
             if (res.status === 'ok') {
                 var flags = res.flags || [];
-                flags.forEach(function(f) {
+                // Kept separately from softWarnings: those clear when the AI's own
+                // corrections are resolved, but a second-read flag (which may dispute
+                // one of those corrections) must stay until the next report.
+                state.secondReadFlags = flags.map(function(f) {
                     var msg = 'Second read: ' + f.issue;
-                    if (f.statement) msg += ' — "' + f.statement + '"';
+                    if (f.statement) msg += ' ("' + f.statement + '")';
                     if (f.suggestion) msg += ' → ' + f.suggestion;
-                    state.softWarnings.push(msg);
+                    return msg;
                 });
                 _setSecondReadBadge('ok', flags);
                 _renderSafetyPills();
@@ -5532,8 +5549,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         var softBanner = document.getElementById('aiSoftWarningsBanner');
         var softList = document.getElementById('softWarningsList');
-        if (state.softWarnings && state.softWarnings.length) {
-            softList.innerHTML = state.softWarnings.map(function(w) {
+        var allSoft = (state.softWarnings || []).concat(state.secondReadFlags || []);
+        if (allSoft.length) {
+            softList.innerHTML = allSoft.map(function(w) {
                 return '<span class="badge rounded-pill d-inline-flex align-items-center gap-1 py-1 px-2" style="background:#fff3cd;color:#664d03;font-size:0.75rem;font-weight:600;border:1px solid #ffc107;white-space:normal;text-align:left;"><i class="fas fa-exclamation-circle" style="font-size:0.65rem;"></i>' + w.replace(/</g, '&lt;') + '</span>';
             }).join('');
             softBanner.classList.remove('d-none');

@@ -628,8 +628,16 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "OPTIONAL — include it for planning/impaction/supernumerary/ectopic cases; it may be omitted "
     "for short single-finding reports. Do not force it.\n"
     "   SURGICAL RISK WORDING IN THE COMMENT: when the trainee's stated features carry a recognised "
-    "surgical risk, the Comment states that risk in ONE hedged phrase written for the operating "
-    "surgeon (e.g. 'features associated with an increased risk of <injury/complication>'). Only "
+    "surgical risk, the Comment states it in hedged form for the operating surgeon (e.g. 'features "
+    "associated with an increased risk of <injury/complication>'), ONE phrase PER RISK CATEGORY "
+    "that the stated features support, per tooth: (a) nerve: ID canal relationship signs; lingual "
+    "nerve via a root abutting, within, thinning or perforating the lingual plate; (b) ROOT FORM: "
+    "marked curvature, dilaceration, hooked or comma-shaped apex, divergent or bulbous roots, "
+    "hypercementosis, extra roots: 'increased surgical difficulty and risk of root fracture / "
+    "retained root apex'; (c) adjacent tooth damage; (d) oroantral communication or tuberosity "
+    "fracture (upper); (e) lingual plate fracture or root displacement. Root form is a risk in its "
+    "own right, not only via the nerve. Never grade curvature by an angle the trainee did not "
+    "measure; no validated angle threshold for surgical difficulty exists. Only "
     "risks that follow from features the trainee actually stated; never prescribe a treatment or "
     "technique (no 'coronectomy advised', 'surgical exposure recommended') — treatment choice is "
     "the clinician's. Exception: features the trainee describes as suspicious for malignancy -> "
@@ -727,13 +735,31 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "using ONLY the reference tables below — never recall a classification from memory.\n"
     "  (6) MEASUREMENT: units present; number of values matches the axis labels; enough dimensions "
     "for what the sentence claims; magnitude plausible for the structure.\n"
-    "  (7) INTERNAL LOGIC: no mutually exclusive findings for the same tooth/root/region; body, "
-    "Comment and clinical question agree.\n"
+    "  (7) INTERNAL LOGIC: for EACH tooth and EACH root, collect every descriptor the draft gives "
+    "it anywhere (form, curvature, number, position, relationship) and test them pairwise. Two "
+    "statements conflict ONLY if both cannot be true of the SAME tissue at the SAME site (e.g. a "
+    "root called straight in one sentence and dilacerated in another; a root lying within a cortex "
+    "that is also called intact over it). Statements about DIFFERENT tissues (bone vs root, canal "
+    "wall vs root surface, lamina dura vs cementum) are NOT contradictions and must not be flagged "
+    "as such. Body, Comment and clinical question agree.\n"
+    "  (8) MODALITY VISIBILITY: CBCT shows mineralised tissue only. A claim that a soft-tissue "
+    "structure (nerve, vessel, muscle, mucosal content, PDL fibres) is SEEN, or that a root touches "
+    "it, cannot be made from the images. Re-express it as its bony correlate (the canal, groove, "
+    "foramen or cortex the structure relates to). If the trainee clearly saw SOMETHING (a canal, "
+    "line or channel) and gave it a name CBCT cannot show, the observation stands: offer as "
+    "options the corticated bony structures that exist at that site and fit the description "
+    "(see glossary), plus 'no distinct structure' — never substitute one invisible structure for "
+    "another.\n"
     "  For EVERY failed claim: add a correction (type 'anatomy_check', 'sidedness', 'consistency', "
     "'terminology' or 'notation' as fits) quoting the exact draft phrase; explain in the answer what "
     "is impossible and why, in one sentence; in report_text replace the failing phrase with a "
     "bracketed placeholder and an 'options' fill_in listing EACH plausible corrected reading (most "
     "likely first) — never choose between readings yourself.\n"
+    "  CORRECT, NEVER DELETE: a failed claim is rewritten, never removed. The underlying "
+    "observation (what the trainee saw: a root position, a contact, a canal, a cortical change) "
+    "stays in report_text in correct terms, and any surgical implication it carries stays in the "
+    "Comment in hedged form. Deleting an observation because its wording was wrong is itself an "
+    "error.\n"
     "- CLASSIFICATION REFERENCE TABLES (copy exactly; these are the only permitted mappings):\n"
     "  * Vertucci root-canal configuration (orifice-to-apex canal count): Type I 1-1; Type II 2-1; "
     "Type III 1-2-1; Type IV 2-2; Type V 1-2; Type VI 2-1-2; Type VII 1-2-1-2; Type VIII 3-3. A "
@@ -800,6 +826,16 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "related to its apex.\n"
     "  * The IAN itself is not resolved on CBCT — what is seen is the ID (inferior dental) CANAL; "
     "describe canal position, calibre and cortication, not the 'nerve'.\n"
+    "  * The LINGUAL NERVE lies in the soft tissue lingual to the mandibular third molar and is not "
+    "resolved on CBCT. Lingual nerve risk is inferred from the LINGUAL CORTICAL PLATE: a root "
+    "abutting, lying within, thinning or perforating the lingual plate carries a recognised risk of "
+    "lingual plate fracture, root displacement into the lingual soft tissues and lingual nerve "
+    "injury; state it in hedged form in the Comment. Corticated channels that may be seen near the "
+    "lingual cortex of the posterior mandible (identify by tracing origin and course on axial and "
+    "sagittal views): mylohyoid groove (medial ramus, running antero-inferiorly from near the "
+    "mandibular foramen; the mylohyoid nerve and vessels lie in it, and it is sometimes bridged by "
+    "bone into a short canal); bifid / accessory mandibular canal (a branch arising from the ID "
+    "canal, e.g. retromolar or dental type); lingual foramina and nutrient canals.\n"
     "  * MUCOSAL THICKENING is an imaging observation; 'SINUSITIS' is a clinical diagnosis and must "
     "not be asserted from the images alone.\n"
     "  * CBCT grey values are NOT calibrated Hounsfield units — do not quote HU or 'HU density' on "
@@ -900,7 +936,7 @@ Return a JSON object with EXACTLY this structure:
   ],
   "review": {{
     "must_check": ["Max 5 items, max 25 words each, most important first: what the trainee must look at or answer before signing (questions about unstated framework items, whole-volume review, unclear referral, what CBCT cannot answer here). Never repeat a correction or fill_in already shown."],
-    "surgeon_checklist": [{{"item": "short item name", "status": "stated|not stated", "note": "trainee's finding in a few words, or a short question (max 15 words)"}}],
+    "surgeon_checklist": [{{"item": "short item name", "status": "stated|not stated", "note": "trainee's finding in a few words, or a short question (max 15 words)", "how": "ONLY for 'not stated': max 35 words teaching how to assess it on CBCT (plane/reconstruction, landmarks, what to compare); for a classification, the class definitions copied from the reference tables. Empty for 'stated'."}}],
     "differentials": ["Max 3, each max 20 words, ONLY when the trainee described a lesion/abnormality with a differential: '<described pattern> -> <entity>; <alternative> if <discriminating feature>'. Derive from THIS case."],
     "teaching_point": "Max 2 sentences: a decision-relevant pearl about the specific finding, relationship or decision in THIS case."
   }}
@@ -927,6 +963,8 @@ RULES FOR REPORT_TEXT:
 2. ALREADY_FINALIZED: produce it only when the trainee explicitly asks to "finalize", "rewrite" or "redo". NOT_YET_FINALIZED: produce it when asked to finalise, rewrite, redo, review, check or help.
 3. Write as a UK dentomaxillofacial radiologist dictates — running prose, hedged register, house notation. Order STRICTLY: [referral / clinical question section, kept verbatim-in-content under its heading, ONLY if the draft contains one] -> [courtesy placeholder line] -> region imaged + absent teeth -> dentition -> the primary tooth/lesion in prose (identity, orientation, adjacent-root relationship, key-anatomy relationship, measurement as the trainee gave it, cystic change/resorption/ankylosis) -> relevant anatomy (ID canal, mental foramen) -> antrum if in field -> "No further finding of note." as the LAST line of the findings -> optional "Comment:" answering the referrer -> applicable VERBATIM boilerplate -> image disclaimer placeholder. No generic filler such as "clinical correlation is advised".
 4. QUALITY BAR — read it as the specialist who must sign it: house notation; region and absent teeth stated; relationships described where the trainee described them; hedged register; planning disclaimer for implant scans. Do NOT invent findings, teeth, states or measurements; do NOT add normal statements for un-described teeth or structures (only an explicit 'rest normal'-type phrase permits that). Placeholders only for items the referral question needs — digit-free. Do NOT produce flat parrot output; structure it properly.
+5. PUNCTUATION: never use the em dash or en dash in report_text. Per-tooth or per-site labels take a colon ("LL8: The LL8 is ..."); within a sentence use a comma, semicolon or a new sentence. A title line the trainee wrote is kept as written. The same applies to every other field (answer, hints, review items).
+6. REPORT_TEXT SPEAKS ONLY TO THE REFERRER. Never write a sentence addressed to the trainee or reviewer, and never a conditional that awaits checking ("requires clarification", "if confirmed", "to be confirmed", "please check"). Anything unresolved is a bracketed placeholder with a fill_in (the trainee must act on it) or a must_check item; the prose around it states only what was observed.
 
 RULES FOR FILL_INS:
 1. Only when response_type is "full_report"; each must match a placeholder that exists verbatim in report_text, in order of appearance.
@@ -935,14 +973,14 @@ RULES FOR FILL_INS:
 
 RULES FOR REVIEW:
 1. must_check: specific and actionable, questions not lectures; empty if nothing needs checking.
-2. surgeon_checklist: ONLY when the framework block says this is a surgical referral; otherwise [].
+2. surgeon_checklist: ONLY when the framework block says this is a surgical referral; otherwise []. Every 'not stated' item carries a 'how' so the trainee learns to assess it, never a value. A point in surgeon_checklist is never repeated in must_check, and must_check never restates a correction or rewrite already made in report_text.
 3. differentials: educational only — never instruct the trainee to add findings they did not observe; [] when nothing was described that has a differential.
 4. teaching_point: derived from THIS case's own findings or referral question — never a stock topic.
 
 FINAL CHECK — BEFORE YOU OUTPUT:
 1. ALREADY_FINALIZED without "finalize"/"rewrite"/"redo" -> response_type "advisory", report_text "", fill_ins [].
 2. NOT_YET_FINALIZED and asked to review/check/finalize/help -> "full_report" with corrected report_text.
-3. VERIFICATION SWEEP: every atomic claim in the ORIGINAL draft passed all seven error classes; each failure has a correction and an options fill_in in report_text (advisory mode: correction + one sentence in answer).
+3. VERIFICATION SWEEP: every atomic claim in the ORIGINAL draft passed all eight error classes; each failure has a correction and an options fill_in in report_text (advisory mode: correction + one sentence in answer); no observation or risk in the draft was dropped, only re-worded.
 4. CLINICAL QUESTION: if the draft contains a referral/question section, you used it as the clinical question and kept it at the top of report_text.
 5. ONE PLACE PER POINT: nothing in answer repeats a correction, fill_in or review item.
 
@@ -3192,6 +3230,7 @@ def _parse_assist_response(text, original_question):
                 'item': str(it['item']).strip()[:80],
                 'status': 'stated' if st == 'stated' else 'not stated',
                 'note': str(it.get('note', '')).strip()[:200],
+                'how': (str(it.get('how', '')).strip()[:300] if st != 'stated' else ''),
             })
     if checklist:
         insights['surgeon_checklist'] = checklist[:12]

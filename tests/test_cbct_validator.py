@@ -251,3 +251,63 @@ def test_toothless_sentence_inherits_single_jaw():
 def test_toothless_sentence_mixed_jaws_not_flagged():
     t = 'UR8 and LR8 are imaged. The antral floor appears intact. The ID canal is well corticated.'
     assert [i for i in v.validate_text(t) if i['class'] == 'anatomy'] == []
+
+
+# ---- reviewer-directed language in the report body ----------------------
+
+def test_reviewer_language_becomes_chip():
+    report = ('UR6: Palatal root abuts the antral floor. Whether the floor is breached is to be '
+              'confirmed.\nNo further finding of note.')
+    p = {'report_text': report, 'fill_ins': []}
+    v.apply_validation(p, '')
+    assert '[Whether the floor is breached is to be confirmed.]' in p['report_text']
+    chip = [f for f in p['fill_ins'] if 'to be confirmed' in f['placeholder']]
+    assert chip and chip[0]['type'] == 'free_text'
+    assert any('reviewer' in w for w in p['soft_warnings'])
+
+
+def test_reviewer_language_varied_wording():
+    for s in ('The apex position requires clarification.',
+              'If confirmed, this may be associated with risk.',
+              'Please verify the canal course.',
+              'Root form unclear from the draft.'):
+        assert v.check_reviewer_language('LL7: ' + s), s
+
+
+def test_reviewer_language_ignores_placeholders_and_findings():
+    assert not v.check_reviewer_language('[Confirm on the images: requires clarification]')
+    assert not v.check_reviewer_language('The cortex is intact and the canal is clearly seen.')
+
+
+# ---- label dashes -------------------------------------------------------
+
+def test_label_dash_becomes_colon():
+    t = 'UL3 — The UL3 is palatal.\nComment: LR6 and LR7 – Both teeth are restored.'
+    out = v.normalise_label_dashes(t)
+    assert out == 'UL3: The UL3 is palatal.\nComment: LR6 and LR7: Both teeth are restored.'
+
+
+def test_label_dash_leaves_placeholders_untouched():
+    t = '[UL3 — Optional line]\nUL3 — The tooth is vertical.'
+    out = v.normalise_label_dashes(t)
+    assert out.startswith('[UL3 — Optional line]')
+    assert 'UL3: The tooth' in out
+
+
+def test_title_dash_not_after_tooth_kept():
+    t = 'CONE BEAM CT — DENTAL\nUL5: normal.'
+    assert v.normalise_label_dashes(t) == t
+
+
+def test_referrer_boilerplate_not_reviewer_language():
+    t = ('Accurate bone measurements are to be confirmed by the referring clinician with respect '
+         'to optimal implant planning.')
+    assert not v.check_reviewer_language(t)
+
+
+def test_reviewer_language_modal_forms():
+    for s in ('The relationship of the root to the plate should be confirmed; if so, risk rises.',
+              'Plate integrity must be assessed on axial slices.',
+              'The canal position needs to be established.'):
+        assert v.check_reviewer_language('Comment: ' + s), s
+    assert not v.check_reviewer_language('Vitality should be confirmed clinically.')
