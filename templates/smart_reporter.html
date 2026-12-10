@@ -1046,6 +1046,14 @@
                                 </div>
                                 <div class="card-body py-2 px-3" id="aiAssistInsightsBody">
                                     <div class="p-2 rounded" style="background: #f8f4ff; border: 1px solid #d4c5f9; font-size: 0.8rem;">
+                                        <div id="insightMustCheck" class="mb-2 d-none">
+                                            <div class="d-flex align-items-start">
+                                                <i class="fas fa-tasks me-2 mt-1" style="color: var(--brand-primary); font-size: 0.7rem;"></i>
+                                                <div class="flex-grow-1"><strong>Check before signing:</strong>
+                                                    <ol id="insightMustCheckList" class="mb-0 ps-3"></ol>
+                                                </div>
+                                            </div>
+                                        </div>
                                         <div id="insightCoverage" class="mb-2 d-none">
                                             <div class="d-flex align-items-start">
                                                 <i class="fas fa-bullseye me-2 mt-1" style="color: #6b46c1; font-size: 0.7rem;"></i>
@@ -4060,7 +4068,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Accumulate insights (new non-empty values enhance existing ones)
             const newIns = data.insights || {};
-            const oldIns = state.aiAssistInsights;
+            // A new CBCT report replaces the review entirely (lean schema has no
+            // coverage/quality paragraphs to accumulate into).
+            const oldIns = (ctx.isCbct && data.response_type === 'full_report') ? {} : state.aiAssistInsights;
             state.aiAssistInsights = {
                 clinical_question_coverage: (newIns.clinical_question_coverage || '').trim() || (oldIns.clinical_question_coverage || ''),
                 quality_assessment: (newIns.quality_assessment || '').trim() || (oldIns.quality_assessment || ''),
@@ -4071,6 +4081,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 surgeon_checklist: (newIns.surgeon_checklist && newIns.surgeon_checklist.length)
                     ? newIns.surgeon_checklist
                     : (data.response_type === 'full_report' ? [] : (oldIns.surgeon_checklist || [])),
+                must_check: (newIns.must_check && newIns.must_check.length)
+                    ? newIns.must_check
+                    : (data.response_type === 'full_report' ? [] : (oldIns.must_check || [])),
             };
 
             // Safety blockers (replace on each response — not accumulated)
@@ -5326,9 +5339,18 @@ document.addEventListener('DOMContentLoaded', function() {
         const hasInsights = ins.clinical_question_coverage || ins.quality_assessment ||
             (ins.differentials_to_consider && ins.differentials_to_consider.length) ||
             ins.recommendation_check || ins.teaching_point ||
-            (ins.surgeon_checklist && ins.surgeon_checklist.length);
+            (ins.surgeon_checklist && ins.surgeon_checklist.length) ||
+            (ins.must_check && ins.must_check.length);
 
         if (hasInsights) {
+            // CBCT: ranked "check before signing" list (replaces overlapping paragraphs)
+            var mcEl = document.getElementById('insightMustCheck');
+            var mcList = document.getElementById('insightMustCheckList');
+            if (mcEl && mcList) {
+                var mc = ins.must_check || [];
+                mcList.innerHTML = mc.map(function(x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('');
+                mcEl.classList.toggle('d-none', mc.length === 0);
+            }
             // Surgeon's checklist (CBCT): not-stated items first — they are questions for you
             var surgEl = document.getElementById('insightSurgeon');
             var surgList = document.getElementById('insightSurgeonList');

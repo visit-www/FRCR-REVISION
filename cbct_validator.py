@@ -231,16 +231,22 @@ _LOWER_ONLY = re.compile(
 
 def check_structure_jaw(text):
     issues = []
+    # A sentence that names no tooth inherits the jaw of the whole text, but only
+    # when every tooth in the text is in one jaw (e.g. a lower-only scan whose
+    # 'rest normal' expansion mentions the antral floor).
+    text_jaws = {t.jaw for t in find_teeth(text)}
     for sent in split_sentences(text):
         teeth = find_teeth(sent)
         jaws = {t.jaw for t in teeth}
+        if not teeth and len(text_jaws) == 1:
+            jaws = set(text_jaws)
         if len(jaws) != 1:
             continue
         jaw = next(iter(jaws))
         wrong = _LOWER_ONLY if jaw == 'upper' else _UPPER_ONLY
         for m in wrong.finditer(sent):
             term = m.group(1)
-            labels = ', '.join(sorted({t.label for t in teeth}))
+            labels = ', '.join(sorted({t.label for t in teeth})) or f'a {jaw}-jaw-only scan'
             if term.lower().startswith('lingual'):
                 msg = (f"Anatomy check: '{term}' used with upper teeth ({labels}) — the inner "
                        f"aspect of the maxilla is usually described as palatal. Check.")

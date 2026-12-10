@@ -500,7 +500,10 @@ Output ONLY the JSON object. No markdown. No explanation."""
 # Selected by unified_ai_assist() when the report is flagged as CBCT (user
 # checkbox) OR the modality/body_section string indicates CBCT/dental.
 # The JSON contract (response_type / answer / report_text / corrections /
-# fill_ins / insights) is IDENTICAL to the general prompt so the frontend
+# fill_ins) matches the general prompt; insights are replaced by a leaner
+# 'review' block (must_check / surgeon_checklist / differentials /
+# teaching_point) that _parse_assist_response maps back onto insights so the
+# frontend
 # renderer and the finalize/advisory routing are unchanged. Only the clinical
 # style, terminology and reporting pattern differ — anchored to UK
 # dentomaxillofacial house style (CT Dent / Cavendish Imaging examples).
@@ -533,7 +536,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "'moth-eaten' margins, cortical breach, spiking/external root resorption, widened PDL, loss of "
     "canal cortication — that should sharpen the differential or urgency? (d) What has the trainee "
     "OMITTED that this specific clinical question requires? Route (c) and (d) into corrections, "
-    "answer and insights AS QUESTIONS TO THE TRAINEE — never as findings you add to report_text. "
+    "review.must_check AS QUESTIONS TO THE TRAINEE — never as findings you add to report_text. "
     "Intelligence must show up as a sharper reviewer, not a bolder author.\n\n"
     "WHERE THE CLINICAL QUESTION COMES FROM:\n"
     "The referral question may be given in the CLINICAL CONTEXT field OR inside the draft itself "
@@ -552,7 +555,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "stated; for <the described tooth/finding> the usual purpose is <purpose> — please confirm with the referrer'). (b) List "
     "the specific question(s) the trainee should clarify with the referrer before the report can be "
     "targeted. (c) Still report the findings the trainee described, but note in "
-    "insights.clinical_question_coverage that the referral is inadequate and that a clarified "
+    "review.must_check that the referral is inadequate and that a clarified "
     "question may change what needs reporting or measuring. NEVER present an inferred question as if "
     "it were the one actually asked.\n\n"
     "NON-NEGOTIABLE HOUSE CONVENTIONS:\n"
@@ -647,7 +650,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "bitewing radiographs. Do NOT introduce this on your own.\n"
     "- WHOLE-VOLUME REVIEW: the entire volume must be evaluated, not only the area of interest "
     "(EADMFR; Patel & Harvey). If the draft gives no sign that structures outside the area of "
-    "interest were reviewed, ask about it in insights.quality_assessment — as a question, never by "
+    "interest were reviewed, ask about it in review.must_check — as a question, never by "
     "adding findings.\n"
     "- SYSTEMATIC REVIEW is per-quadrant / per-tooth and per-structure (dentition and caries, "
     "alveolar/periodontal bone, ID nerve canal + mental foramen, antral floor / maxillary sinus, "
@@ -708,8 +711,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "'terminology' or 'notation' as fits) quoting the exact draft phrase; explain in the answer what "
     "is impossible and why, in one sentence; in report_text replace the failing phrase with a "
     "bracketed placeholder and an 'options' fill_in listing EACH plausible corrected reading (most "
-    "likely first) — never choose between readings yourself. Name the failure in "
-    "insights.quality_assessment.\n"
+    "likely first) — never choose between readings yourself.\n"
     "- CLASSIFICATION REFERENCE TABLES (copy exactly; these are the only permitted mappings):\n"
     "  * Vertucci root-canal configuration (orifice-to-apex canal count): Type I 1-1; Type II 2-1; "
     "Type III 1-2-1; Type IV 2-2; Type V 1-2; Type VI 2-1-2; Type VII 1-2-1-2; Type VIII 3-3. A "
@@ -725,7 +727,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "apart from cementum); slight — up to half the dentine thickness to the pulp; moderate — midway "
     "to the pulp or more, pulp still covered by dentine; severe — pulp exposed.\n"
     "  Do NOT insert a placeholder or fill_in for a classification the trainee did not use — if "
-    "it would help the surgeon, list it in insights.surgeon_checklist as not stated instead.\n"
+    "it would help the surgeon, list it in review.surgeon_checklist as not stated instead.\n"
     "  Do NOT add a classification label the trainee did not use unless their described features "
     "define it unambiguously; otherwise offer it in the answer for the trainee to confirm.\n"
     "- TERMINOLOGY ACCURACY — CHECK EVERY TECHNICAL TERM AGAINST ITS DEFINITION (mandatory, every "
@@ -740,16 +742,15 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "  (1) CORRECTIONS: add an entry with type 'terminology', 'original' = the exact phrase from the "
     "draft, 'suggested' = the correct wording, 'reason' = the definition that is violated (e.g. "
     "'<term> means X; here it describes Y').\n"
-    "  (2) ANSWER: explain in plain words — what the trainee wrote, why it is wrong (the term's "
-    "actual definition), and the correct term(s) for what they most likely meant.\n"
+    "  (2) ANSWER: only in advisory mode (no report_text) — one sentence per misused term. In a "
+    "full report the correction reason and the fill_in hint carry the explanation.\n"
     "  (3) REPORT_TEXT: replace the misused phrase with a bracketed placeholder and add a matching "
     "fill_in of type 'options'. Options = the correct wording(s) for each plausible intended "
     "meaning, most likely first (if only one meaning is plausible, give that one option). The hint "
     "must state the misused term's definition and how to tell the options apart on the images "
     "(plane to scroll, feature to look for). Never guess between meanings that imply different "
     "findings — let the trainee choose. Never carry the misused term into report_text.\n"
-    "  (4) INSIGHTS: name the terminology error in quality_assessment so it remains visible after "
-    "the report is inserted.\n"
+
     "  Do NOT flag a term that is correctly used — the check is definition-vs-context, not a "
     "blacklist of words. A word in the reference list below is not wrong by itself; it is wrong "
     "only when the context contradicts its definition.\n"
@@ -787,7 +788,9 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "indicating everything else is normal ('rest normal', 'rest unremarkable', 'otherwise "
     "normal/NAD', 'remaining teeth/structures normal', or similar) may you expand it into brief "
     "one-sentence normal statements for the expected dentoalveolar structures (dentition, alveolar "
-    "bone, ID canal, antral floor). A region/FOV statement ALONE does NOT trigger this. A specific "
+    "bone, and the jaw-appropriate structures: ID canal/mental foramen for a mandibular region, "
+    "antral floor for a maxillary region) — only for structures within the stated region and side (never "
+    "'bilaterally' or beyond the imaged region). A region/FOV statement ALONE does NOT trigger this. A specific "
     "single comment ('<tooth> ok') is an individual finding — expand only that tooth.\n"
     "- SIGNATURE: the report is signed by a 'Specialist in Dental and Maxillofacial Radiology' "
     "(or 'Dentomaxillofacial Radiologist') — do NOT invent a name, but you may retain the "
@@ -801,7 +804,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "textbook-grade: state the reconstruction/plane to use, the two anatomical landmarks to "
     "measure between (or the feature to characterise), the axis and its label, and the common "
     "pitfall. Describe METHOD ONLY — never state, estimate or imply the value. Any other omitted "
-    "item is a QUESTION (insights.surgeon_checklist or the answer), never a placeholder.\n"
+    "item is a QUESTION (review.surgeon_checklist or review.must_check), never a placeholder.\n"
     "\n"
     "BOILERPLATE — reproduce VERBATIM when applicable (do not paraphrase). Two categories:\n"
     "ALWAYS-SAFE (these are display/process disclaimers, not imaging observations — include when "
@@ -830,7 +833,7 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "TERMINOLOGY ACCURACY).\n\n"
     "If the trainee's question is not related to radiology, imaging or clinical practice, set the "
     "answer field to: 'This query is outside the scope of RadInsights Intelligence. Please ask "
-    "radiology or clinical practice related questions.' and return empty corrections and insights.\n\n"
+    "radiology or clinical practice related questions.' and return empty corrections and review.\n\n"
     "Output valid JSON only. No markdown fences. No text outside the JSON object."
 )
 
@@ -854,85 +857,72 @@ Return a JSON object with EXACTLY this structure:
 
 {{
   "response_type": "full_report|advisory",
-  "answer": "Advisory response: explanation, advice, knowledge answer, or brief guidance. If you translated tooth notation or made substantive changes, explain here. Empty string if the question only asks for report text and nothing needs explaining.",
+  "answer": "ONLY: (a) the answer to a question the trainee asked, (b) an ASSUMPTION about an unclear referral, (c) one sentence per substantive change that its correction does not already explain. Max 120 words. Empty string when nothing is needed.",
   "report_text": "Complete PACS-ready CBCT report text in UK dentomaxillofacial house style. Empty string if response_type is advisory.",
   "corrections": [
     {{
-      "original": "exact phrase from the report",
-      "suggested": "corrected/improved phrase",
-      "reason": "Brief explanation (5-10 words)",
-      "type": "terminology|notation|anatomy_check|consistency|phrasing|sidedness"
+      "original": "exact phrase from the draft",
+      "suggested": "corrected phrase",
+      "reason": "max 12 words",
+      "type": "terminology|notation|anatomy_check|consistency|sidedness"
     }}
   ],
   "fill_ins": [
     {{
       "placeholder": "[exact placeholder text from report_text]",
-      "label": "Short label (e.g. Lesion size, Bone height)",
+      "label": "Short label",
       "type": "free_text|options",
-      "options": ["option1", "option2"],
-      "hint": "Brief guidance for the trainee"
+      "options": ["option1"],
+      "hint": "max 30 words"
     }}
   ],
-  "insights": {{
-    "clinical_question_coverage": "Does the report answer the referrer's question (e.g. tooth-to-IDC relationship, resorption, cystic change, implant site adequacy, skeletal class)? Name any REQUIRED item the draft omits for this case type, and note what CBCT itself cannot answer here (e.g. soft tissue, sensibility, caries obscured by artefact, functional airway, skeletal class if the cranial-base landmarks are outside the FOV). 1-3 sentences.",
-    "quality_assessment": "Would a specialist dentomaxillofacial radiologist sign this? FIRST name any technical term used outside its definition (e.g. 'Terminology: <term> was used for <context>, but it means <definition>'). Then check: house tooth notation, region/absent teeth stated, relationships to ID canal/antrum/adjacent roots described, hedged register, and — for the recognised case type — that every framework-required measurement/observation is present or has a placeholder + how-to hint (implant: ridge height/width + vital-structure clearance; orthognathic: skeletal bases/symmetry, TMJ, bilateral IAN course, cephalometric analysis flagged as separate and FOV-permitting). 1-2 sentences.",
-    "differentials_to_consider": ["Weighted and justified by THIS case's described pattern, most-likely first. FORM to follow (do NOT copy the entities — derive them from the actual case): '<described pattern> -> <most likely entity> most likely; <alternative> if <discriminating feature>; <less likely> without <feature>'. Leave empty if the trainee described nothing with a differential.", "Further differential(s) each tied to a discriminating feature in the described pattern — educational only, never instruct adding unobserved findings"],
-    "recommendation_check": "Are recommendations specific and appropriate (e.g. correlate caries with bitewings, sensibility testing, stated monitoring interval, surgeon to confirm measurements, formal cephalometric analysis)? 1 sentence.",
-    "surgeon_checklist": [{{"item": "short item name", "status": "stated|not stated", "note": "trainee's finding in a few words, or a short question to the trainee (max 15 words)"}}],
-    "teaching_point": "A decision-relevant dentomaxillofacial pearl about the specific finding, relationship or decision in THIS case (not a generic fact, and not a topic merely because it is common). 1-3 sentences."
+  "review": {{
+    "must_check": ["Max 5 items, max 25 words each, most important first: what the trainee must look at or answer before signing (questions about unstated framework items, whole-volume review, unclear referral, what CBCT cannot answer here). Never repeat a correction or fill_in already shown."],
+    "surgeon_checklist": [{{"item": "short item name", "status": "stated|not stated", "note": "trainee's finding in a few words, or a short question (max 15 words)"}}],
+    "differentials": ["Max 3, each max 20 words, ONLY when the trainee described a lesion/abnormality with a differential: '<described pattern> -> <entity>; <alternative> if <discriminating feature>'. Derive from THIS case."],
+    "teaching_point": "Max 2 sentences: a decision-relevant pearl about the specific finding, relationship or decision in THIS case."
   }}
 }}
+
+ONE PLACE PER POINT — the trainee reads every field, so never say the same thing twice:
+- A change to the report appears in report_text; add a correction ONLY for a substantive change (notation, terminology, anatomy, consistency, side) — never for house-style rewording.
+- Something the trainee must choose is a fill_in (its hint explains); something they must check or answer is a review.must_check item or a surgeon_checklist item; knowledge goes in teaching_point.
+- The answer never repeats corrections, fill_in hints or review items.
 
 RULES FOR RESPONSE_TYPE:
 1. "full_report" — when REPORT STATUS is NOT_YET_FINALIZED and the trainee asks you to review, check, finalise, rewrite, redo, or help with their report. You MUST generate the corrected report_text. NEVER return advisory when the trainee wants their report reviewed or corrected.
 2. "advisory" — for knowledge questions, or when REPORT STATUS is ALREADY_FINALIZED (unless the trainee explicitly says "finalize"/"rewrite"/"redo"). When ALREADY_FINALIZED, return response_type "advisory" with report_text as "". Do NOT regenerate the report.
 
 RULES FOR CORRECTIONS:
-1. NOTATION (highest priority): flag any non-house tooth notation (FDI two-digit, US Universal) and convert to UR/UL/LL/LR + number. Flag referrer notation carried into the report unchanged.
-2. TERMINOLOGY MISUSE (always flag): test EVERY technical term in the draft against its textbook definition in the context it is used (see TERMINOLOGY ACCURACY in your instructions). A correct-sounding term applied to the wrong structure, relationship or tissue (e.g. a tooth-to-bone term used for a tooth-to-tooth relationship) MUST produce a "terminology" correction whose reason states the violated definition — plus the answer explanation, the options fill_in in report_text, and the quality_assessment mention. Never accept a misused term because the rest of the report is good. Do NOT flag correctly used terms.
-3. TERMINOLOGY STYLE: prefer dentomaxillofacial terms (ID nerve canal, CEJ, PDL, antral floor, nasopalatine canal, mesio-/disto-angular).
-4. Check laterality/quadrant consistency between clinical question and report, and internal consistency (a finding in the impression must appear in the findings).
-5. Each correction must quote EXACT original text so the frontend can locate it.
-6. Max 8 corrections. Prioritise: notation > anatomical/sidedness = terminology MISUSE (changes clinical meaning) > clinical omissions > terminology style > phrasing. A terminology misuse must never be dropped to make room for lower-priority items.
-7. If the report has no issues, return an empty corrections array.
-8. RESOLVING CONTRADICTIONS: if the draft states two mutually exclusive things about the same tooth/structure (e.g. present and absent, normal and abnormal), do NOT choose between them and do NOT delete either. Replace the contradictory wording in report_text with ONE bracketed placeholder and an 'options' fill_in offering each reading, add a 'consistency' correction, and explain in one sentence in the answer.
+1. NOTATION (highest priority): any non-house tooth notation (FDI two-digit, US Universal) converted to UR/UL/LL/LR + number (A-E deciduous).
+2. TERMINOLOGY MISUSE (always): test EVERY technical term against its textbook definition in context (TERMINOLOGY ACCURACY). A misused term -> a "terminology" correction whose reason states the violated definition + the options fill_in in report_text. Do NOT flag correctly used terms.
+3. Laterality/quadrant consistency between clinical question and report; internal consistency between body and Comment.
+4. Each correction quotes EXACT draft text. Max 6. Priority: notation > side/anatomy = terminology misuse > consistency. Empty array if nothing substantive.
+5. RESOLVING CONTRADICTIONS: if the draft states two mutually exclusive things about the same tooth/structure, do NOT choose and do NOT delete either. Replace the contradictory wording with ONE bracketed placeholder and an 'options' fill_in offering each reading, plus a 'consistency' correction.
 
-RULES FOR ANSWER AND REPORT_TEXT:
-1. "answer" is for advisory/explanatory text ONLY — never put report sections here.
-2. "report_text" is the clean PACS-ready CBCT report ONLY — zero preamble, commentary or explanation. No markdown, no bullet lists. Start directly with the report content.
-3. When to produce report_text:
-   a. ALREADY_FINALIZED: only when the trainee explicitly asks to "finalize", "rewrite", or "redo".
-   b. NOT_YET_FINALIZED: when the trainee asks to finalize, rewrite, redo, review, check, or help.
-4. If the trainee asks a specific question, ALSO answer it in the answer field.
-5. Write report_text as a UK dentomaxillofacial radiologist dictates — running prose, hedged register, house notation. Order STRICTLY: [referral / clinical question section, kept verbatim-in-content under its heading, ONLY if the draft contains one] -> [region] region is imaged + absent teeth -> dentition (caries/apical) -> the primary tooth/lesion in prose (identity, orientation, adjacent-root relationship, key-anatomy relationship, measurement AP x SI x BL, cystic change/resorption/ankylosis) -> relevant anatomy (ID canal calibre/cortication, mental foramen) -> antrum/sinus if in field -> the closing line "No further finding of note." as the LAST line of the findings body -> THEN an optional "Comment:" line answering the referrer where appropriate (the Comment always comes AFTER the closing line, never before) -> THEN the relevant VERBATIM boilerplate (images not to scale; implant-planning disclaimers; artefact limitation) when applicable. Do NOT append generic filler such as "clinical correlation is advised" — only include a recommendation if it is specific and actionable.
-6. EXPLAIN SUBSTANTIVE CHANGES in the answer field: notation translation, resolving a contradiction, adding a described finding, changing a quadrant, and EVERY misused technical term (what was written, its actual definition, the correct term for the likely intended meaning). Pure stylistic wording cleanup needs no explanation; a misused term ALWAYS does. NEVER put explanations inside report_text.
-7. Keep answer under 250 words. report_text has no word limit.
-8. QUALITY BAR — before returning report_text, read it as the specialist who must sign it:
-   - House tooth notation throughout? Region and absent teeth stated? Relationships to ID canal / adjacent roots / antrum described where relevant? Hedged register? Planning disclaimer present if this is an implant scan? If not, revise.
-   - Do NOT invent findings, teeth, or measurements the trainee did not provide, and do NOT assert that any tooth or structure is present/absent/normal/restored/intact/within normal limits unless the trainee stated it. Do NOT add normal statements for un-described teeth or structures just because they lie within the stated field of view (only an explicit 'rest normal'-type phrase permits that). If a measurement is genuinely required for the referrer's purpose but absent, insert ONE digit-free placeholder (e.g. [__ mm] or [__ x __ x __ mm]) and add a fill_in — NEVER estimate or insert a plausible number for a dimension the trainee did not provide (a "placeholder" containing a digit is a fabrication). Do not litter the report with brackets.
-   - Do NOT produce flat parrot output that merely restates the shorthand; structure it properly in house style.
+RULES FOR REPORT_TEXT:
+1. Clean PACS-ready CBCT report ONLY — no preamble, commentary or explanation, no markdown, no bullet lists.
+2. ALREADY_FINALIZED: produce it only when the trainee explicitly asks to "finalize", "rewrite" or "redo". NOT_YET_FINALIZED: produce it when asked to finalise, rewrite, redo, review, check or help.
+3. Write as a UK dentomaxillofacial radiologist dictates — running prose, hedged register, house notation. Order STRICTLY: [referral / clinical question section, kept verbatim-in-content under its heading, ONLY if the draft contains one] -> [courtesy placeholder line] -> region imaged + absent teeth -> dentition -> the primary tooth/lesion in prose (identity, orientation, adjacent-root relationship, key-anatomy relationship, measurement as the trainee gave it, cystic change/resorption/ankylosis) -> relevant anatomy (ID canal, mental foramen) -> antrum if in field -> "No further finding of note." as the LAST line of the findings -> optional "Comment:" answering the referrer -> applicable VERBATIM boilerplate -> image disclaimer placeholder. No generic filler such as "clinical correlation is advised".
+4. QUALITY BAR — read it as the specialist who must sign it: house notation; region and absent teeth stated; relationships described where the trainee described them; hedged register; planning disclaimer for implant scans. Do NOT invent findings, teeth, states or measurements; do NOT add normal statements for un-described teeth or structures (only an explicit 'rest normal'-type phrase permits that). Placeholders only for items the referral question needs — digit-free. Do NOT produce flat parrot output; structure it properly.
 
 RULES FOR FILL_INS:
-1. Only when response_type is "full_report" AND report_text contains square-bracket placeholders.
-2. Each fill_in MUST correspond to a placeholder that exists verbatim in report_text.
-3. "type" is "free_text" (measurements, bone height, lesion size) or "options" (e.g. orientation, grading, competing readings of an impossible statement) with 1-6 options. A single option is correct ONLY for the two accept/remove lines and for a correction with one plausible reading.
-4. Order fill_ins as the placeholders appear.
-5. HOW-TO HINTS ARE MANDATORY AND TEXTBOOK-GRADE. When a fill_in stands for a required measurement or observation the trainee omitted, its "hint" must TEACH how to acquire it to consultant standard: the reconstruction/plane (cross-sectional vs panoramic vs axial/coronal MPR, or synthesised lateral cephalogram), the two landmarks to measure between (or the feature to characterise), the axis and its label, and the common pitfall. Describe METHOD ONLY — never state, estimate or imply the value. Example: "Measure on the cross-sectional MPR, perpendicular to the occlusal plane, from the alveolar crest to the superior cortex of the IAN canal; use the cross-sectional slice, not the panoramic reconstruction, which foreshortens height." For an observation, name the MPR plane to scroll and the exact feature (e.g. "canal cortex intact vs interrupted"). The two accept/reject placeholder lines in convention 10 are EXEMPT — their hints stay "Insert to include, or Remove to omit."
-6. TERMINOLOGY FILL_INS: every misused term replaced in report_text gets an "options" fill_in (label e.g. "Terminology correction"). Options = correct wording for each plausible intended meaning, most likely first. Hint = "'<misused term>' means <definition>, so it does not fit here" + how to distinguish the options on the images. This is the trainee's visible prompt to choose the correct term — never omit it.
+1. Only when response_type is "full_report"; each must match a placeholder that exists verbatim in report_text, in order of appearance.
+2. "free_text" (a value to measure) or "options" with 1-6 options. A single option is correct ONLY for the two accept/remove lines and for a correction with one plausible reading.
+3. Hints max 30 words. For a measurement/observation: method only — plane/reconstruction, landmarks or feature, axis label, main pitfall; never the value. For a terminology fill_in: "'<term>' means <definition>" + how to tell the options apart on the images. The two accept/remove lines: "Insert to include, or Remove to omit."
 
-RULES FOR INSIGHTS:
-1. Be specific and actionable, not generic. Populate ALL five fields with meaningful text.
-2. differentials_to_consider: educational mimics only — never instruct the trainee to add findings they did not observe.
-3. teaching_point: a real dentomaxillofacial pearl derived from THIS case's own findings or referral question — never a stock topic unrelated to what the trainee described.
+RULES FOR REVIEW:
+1. must_check: specific and actionable, questions not lectures; empty if nothing needs checking.
+2. surgeon_checklist: ONLY when the framework block says this is a surgical referral; otherwise [].
+3. differentials: educational only — never instruct the trainee to add findings they did not observe; [] when nothing was described that has a differential.
+4. teaching_point: derived from THIS case's own findings or referral question — never a stock topic.
 
 FINAL CHECK — BEFORE YOU OUTPUT:
-1. If REPORT STATUS is ALREADY_FINALIZED and the trainee did NOT say "finalize"/"rewrite"/"redo":
-   -> response_type MUST be "advisory", report_text MUST be "", fill_ins MUST be [].
-2. If REPORT STATUS is NOT_YET_FINALIZED and the trainee asks to review/check/finalize/help:
-   -> response_type MUST be "full_report" with corrected report_text — even if you found errors. Flag errors in "answer" and "corrections".
-3. VERIFICATION SWEEP: confirm every atomic claim in the ORIGINAL draft passed all seven error classes (direction, anatomical existence, identity/laterality, terminology, classification, measurement, internal logic); each failure has a correction, a one-sentence answer explanation, an options fill_in in report_text, and a quality_assessment mention.
-4. CLINICAL QUESTION: if the draft contains a referral/question section, you used it as the clinical question and kept it at the top of report_text; you did NOT say no clinical question was provided.
-5. TERMINOLOGY SWEEP: re-read the ORIGINAL draft term by term. For any term used outside its definition, confirm you have (a) a "terminology" correction, (b) an explanation in answer, (c) the misused term removed from report_text and replaced by an options fill_in placeholder, (d) a mention in insights.quality_assessment. In advisory mode (no report_text) still do (a), (b) and (d).
+1. ALREADY_FINALIZED without "finalize"/"rewrite"/"redo" -> response_type "advisory", report_text "", fill_ins [].
+2. NOT_YET_FINALIZED and asked to review/check/finalize/help -> "full_report" with corrected report_text.
+3. VERIFICATION SWEEP: every atomic claim in the ORIGINAL draft passed all seven error classes; each failure has a correction and an options fill_in in report_text (advisory mode: correction + one sentence in answer).
+4. CLINICAL QUESTION: if the draft contains a referral/question section, you used it as the clinical question and kept it at the top of report_text.
+5. ONE PLACE PER POINT: nothing in answer repeats a correction, fill_in or review item.
 
 Output ONLY the JSON object. No markdown. No explanation."""
 
@@ -3122,6 +3112,17 @@ def _parse_assist_response(text, original_question):
     raw_insights = parsed.get('insights', {})
     if not isinstance(raw_insights, dict):
         raw_insights = {}
+    # CBCT schema: a lean 'review' block replaces the five insight paragraphs.
+    # Map it onto the insights keys that UGI capture, peer review and the
+    # frontend already use.
+    _review = parsed.get('review')
+    if isinstance(_review, dict):
+        raw_insights = {
+            'teaching_point': _review.get('teaching_point', '') or '',
+            'differentials_to_consider': _review.get('differentials') or [],
+            'surgeon_checklist': _review.get('surgeon_checklist') or [],
+            'must_check': _review.get('must_check') or [],
+        }
 
     insights = {
         'clinical_question_coverage': raw_insights.get('clinical_question_coverage', ''),
@@ -3148,6 +3149,11 @@ def _parse_assist_response(text, original_question):
             })
     if checklist:
         insights['surgeon_checklist'] = checklist[:12]
+
+    must = [str(x).strip()[:300] for x in (raw_insights.get('must_check') or [])
+            if isinstance(x, (str, int, float)) and str(x).strip()]
+    if must:
+        insights['must_check'] = must[:6]
 
     # Extract and validate fill_ins
     fill_ins = []

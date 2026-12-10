@@ -24,7 +24,7 @@ import re
 SURGICAL = (
     "SURGEON'S CHECKLIST — the referral concerns removal, extraction, exposure or surgery of a "
     "tooth, root, supernumerary or lesion. Read the draft as the OPERATING SURGEON planning that "
-    "procedure and fill insights.surgeon_checklist. For each item relevant to THIS case: status "
+    "procedure and fill review.surgeon_checklist. For each item relevant to THIS case: status "
     "'stated' (the trainee's finding in a few words) or 'not stated' (note = a short question to "
     "the trainee). Not-stated items are QUESTIONS ONLY — never add them to report_text and never "
     "as placeholders, unless the item is needed to answer the referral question itself. Items "
@@ -217,15 +217,16 @@ def framework_section(clinical_question='', draft=''):
     keys = select_frameworks(clinical_question, draft)
     if not keys:
         return ("CASE-TYPE FRAMEWORK FOR THIS CASE: none recognised — apply the general rules; "
-                "leave insights.surgeon_checklist empty.\n")
+                "leave review.surgeon_checklist empty.\n")
     body = "\n\n".join(FRAMEWORKS[k] for k in keys)
-    where = ("insights.surgeon_checklist" if 'surgical' in keys
-             else "insights.quality_assessment (at most 3 short questions)")
+    where = ("review.surgeon_checklist" if 'surgical' in keys
+             else "review.must_check (short questions)")
     head = ("CASE-TYPE FRAMEWORK(S) FOR THIS CASE — a REVIEWER'S CHECKLIST, NOT A REPORT TEMPLATE.\n"
             "Use it to judge the draft. Items the draft already covers: report them in house style. "
             "Items the draft does NOT mention: ask about them in " + where + " — do NOT write them "
             "into report_text and do NOT add placeholders for them. The ONLY exception is a "
-            "measurement or observation that the referral question explicitly asks for. Never "
-            "describe a tooth, site or structure the trainee did not mention.\n\n")
-    tail = "" if 'surgical' in keys else "\nThis is not a surgical referral: leave insights.surgeon_checklist empty.\n"
+            "measurement or observation that the referral question explicitly asks for — so when "
+            "there is NO referral question, add NO placeholders at all (only the two accept/remove "
+            "lines). Never describe a tooth, site or structure the trainee did not mention.\n\n")
+    tail = "" if 'surgical' in keys else "\nThis is not a surgical referral: leave review.surgeon_checklist empty.\n"
     return head + body + "\n" + tail

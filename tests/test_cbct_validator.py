@@ -241,3 +241,13 @@ def test_repeated_wrong_phrase_shares_one_chip():
     v.apply_validation(parsed, draft='lesion UR4 extending mesially towards UR5')
     assert parsed['report_text'].count('[mesially towards UR5]') == 2
     assert sum(1 for f in parsed['fill_ins'] if f['placeholder'] == '[mesially towards UR5]') == 1
+
+
+def test_toothless_sentence_inherits_single_jaw():
+    t = 'LR6 to LR8 region is imaged. LR7 is root filled. The antral floor appears intact.'
+    assert 'anatomy' in [i['class'] for i in v.validate_text(t)]
+
+
+def test_toothless_sentence_mixed_jaws_not_flagged():
+    t = 'UR8 and LR8 are imaged. The antral floor appears intact. The ID canal is well corticated.'
+    assert [i for i in v.validate_text(t) if i['class'] == 'anatomy'] == []

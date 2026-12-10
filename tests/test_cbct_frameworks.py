@@ -21,7 +21,7 @@ def test_supernumerary():
 def test_endo_question_not_surgical():
     k = select_frameworks('?missed canal LL6 persistent pain post RCT', 'LL6 root filled')
     assert k == ['endodontic']
-    assert 'leave insights.surgeon_checklist empty' in framework_section(
+    assert 'leave review.surgeon_checklist empty' in framework_section(
         '?missed canal LL6 persistent pain post RCT', 'LL6 root filled')
 
 

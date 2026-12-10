@@ -19,7 +19,19 @@ import time
 
 import requests
 
-from gemini_verify import GEMINI_MODELS, GEMINI_BASE_URL, _get_gemini_key
+import os
+
+from gemini_verify import GEMINI_BASE_URL, _get_gemini_key
+
+# Clinical second reading needs the strongest Flash model. gemini-2.5-flash was
+# retired 1 Dec 2026 and now silently routes to gemini-3.5-flash-lite.
+# Override with GEMINI_SECOND_READ_MODELS="model-a,model-b".
+_DEFAULT_MODELS = 'gemini-3.8-flash,gemini-3.5-flash-lite,gemini-2.5-flash-lite'
+
+
+def _models():
+    raw = os.environ.get('GEMINI_SECOND_READ_MODELS') or _DEFAULT_MODELS
+    return [m.strip() for m in raw.split(',') if m.strip()]
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +144,7 @@ def second_read(draft, report_text, clinical_question='', answer='',
                              'responseMimeType': 'application/json'},
     }
     last_error = None
-    for model_name in GEMINI_MODELS:
+    for model_name in _models():
         try:
             resp = requests.post(f'{GEMINI_BASE_URL}/{model_name}:generateContent?key={api_key}',
                                  json=payload, timeout=timeout,
