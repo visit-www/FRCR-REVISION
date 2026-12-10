@@ -523,6 +523,57 @@ def normalise_label_dashes(text):
     return ''.join(parts)
 
 
+_NEG_RE = re.compile(r"\b(?:no|without)\s+(?:definite|distinct|clear|obvious|convincing|evidence\s+of|"
+                     r"radiographic\s+evidence\s+of)?\s*([^.;\n]{3,120})", re.IGNORECASE)
+_GENERIC = set("""identified evidence definite distinct further finding findings significant demonstrated
+noted visible seen appears appear there which although though should within region clear obvious
+convincing radiographic imaging images image present abnormality abnormal change changes feature
+features other elsewhere about approximately associated""".split())
+
+
+def _key_words(fragment):
+    return [w for w in re.findall(r'[a-z]{5,}', fragment.lower()) if w not in _GENERIC]
+
+
+def check_invented_negatives(report, draft):
+    """Negative statements in the AI report about something the draft never
+    mentions (e.g. 'no fracture line is identified' when the draft is silent on
+    fractures). An invented negative is an invented finding."""
+    issues = []
+    if not report or not draft:
+        return issues
+    draft_l = draft.lower()
+    # 'rest normal' shorthand licenses expanded normal/negative statements.
+    if re.search(r'\b(?:rest|remainder|otherwise|remaining\s+\w+)\b[^.\n]{0,25}\b(?:normal|unremarkable|nad)\b',
+                 draft_l):
+        return issues
+    for m in _NEG_RE.finditer(report):
+        line = report[report.rfind('\n', 0, m.start()) + 1:]
+        if re.match(r'\s*no\s+(?:confirmed\s+)?caries\s+or\s+apical\s+pathology\s+elsewhere', line,
+                    re.IGNORECASE):
+            continue  # house closing line
+        if not _outside_brackets(report, m.start()):
+            continue
+        keys = _key_words(m.group(1))
+        if not keys or any(k in draft_l or k[:-1] in draft_l for k in keys):
+            continue
+        start = max(report.rfind('. ', 0, m.start()) + 2, report.rfind('\n', 0, m.start()) + 1)
+        c = report.rfind('Comment: ', 0, m.start())
+        if c >= 0 and c + 9 > start:
+            start = c + 9
+        end = report.find('.', m.end())
+        end = len(report) if end < 0 else end + 1
+        span = report[start:end].strip()
+        if not span or '[' in span or ']' in span or any(i['span'] == span for i in issues):
+            continue
+        issues.append({
+            'class': 'invented_negative', 'span': span,
+            'message': ('The report states a negative finding your draft does not contain ("'
+                        + span[:80] + '"). Check the images: keep it only if you assessed this.'),
+        })
+    return issues
+
+
 def validate_text(text, clinical_question='', is_output=False):
     issues = []
     issues += check_directions(text)
@@ -657,6 +708,18 @@ def apply_validation(parsed, draft='', clinical_question=''):
                     'options': [],
                     'hint': ('This sentence speaks to the reviewer, not the referrer. Check the '
                              'images, then type the finding as it should read, or remove it.'),
+                })
+            warn(iss['message'])
+        for iss in check_invented_negatives(report, draft):
+            all_issues.append(iss)
+            ph = '[' + iss['span'] + ']'
+            if iss['span'] in report and ph not in report:
+                report = report.replace(iss['span'], ph)
+                fill_ins.append({
+                    'placeholder': ph, 'label': 'Not in your draft', 'type': 'options',
+                    'options': [iss['span']],
+                    'hint': ('Your draft does not mention this. Keep it only if you checked it on '
+                             'the images; otherwise remove it or type what you saw.'),
                 })
             warn(iss['message'])
         report = normalise_label_dashes(report)

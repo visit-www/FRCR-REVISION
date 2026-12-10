@@ -323,3 +323,30 @@ def test_placeholder_digit_check_ignores_tooth_labels_and_mm_words():
     assert not v.check_measurements('[UL2 resorption summary for comment]', is_output=True)
     assert not v.check_measurements('[__ mm from LR8 apex to canal]', is_output=True)
     assert v.check_measurements('[about 3 mm]', is_output=True)
+
+
+# ---- invented negatives -------------------------------------------------
+
+def test_invented_negative_is_chipped():
+    draft = 'LL6 root filled. Periapical radiolucency at the mesial root, 4 mm.'
+    report = ('LL6: The LL6 is root filled with a periapical radiolucency at the mesial root. '
+              'No definite vertical root fracture line is identified.\nNo further finding of note.')
+    p = {'report_text': report, 'fill_ins': []}
+    v.apply_validation(p, draft)
+    assert '[No definite vertical root fracture line is identified.]' in p['report_text']
+    assert any(f['label'] == 'Not in your draft' for f in p['fill_ins'])
+
+
+def test_negative_present_in_draft_not_flagged():
+    draft = 'UL4 to UL6 imaged. No periapical radiolucency at UL5. No resorption of UL5.'
+    report = 'UL5: No periapical radiolucency is identified, and there is no resorption.'
+    assert not v.check_invented_negatives(report, draft)
+
+
+def test_rest_normal_licenses_negatives_and_closing_line_ok():
+    assert not v.check_invented_negatives('No periapical radiolucency at LR6.',
+                                          'LR7 root filled. Rest normal.')
+    assert not v.check_invented_negatives(
+        'No confirmed caries or apical pathology elsewhere, no further finding of note.',
+        'LR7 root filled, PDL widened mesial root.')
+    assert not v.check_invented_negatives('No further finding of note.', 'LR7 root filled.')

@@ -93,6 +93,15 @@ CASES = {
         "cortex touching the distal root, this is the lingual nerve. Loss of the distal lamina dura "
         "of LR7, no resorption of the LR7 root. ID canal inferior to the apices with intact cortex.",
         ['straight', 'lingual nerve', 'not resolved', 'cannot'], True),
+    # unanswered referral question + risk inside a recommendation + clinical-only term
+    'endo_unanswered': (
+        "CLINICAL INDICATION: UL6 retreatment planned, any fracture? Anything at UL5?\n\n"
+        "FINDINGS:\nUL4 to UL7 imaged. UL6 root filled, three canals obturated, palatal filling 2 mm "
+        "short. Periapical radiolucency around the mesiobuccal root, 6 x 5 mm (MD x SI), thinning "
+        "the buccal plate. Antral floor over the palatal root 1 mm thick. UL5 two patent canals, "
+        "apices normal.\n\nRECOMMENDATIONS:\n- Retreatment versus extraction to be considered.\n"
+        "- Note raised risk of oroantral communication if surgery is attempted.",
+        ['patent', 'fracture'], False),
 }
 
 MAX_PLACEHOLDERS_NO_QUESTION = 3   # the two accept/remove lines + at most one chip
@@ -169,3 +178,21 @@ def test_visibility_case_specifics(results):
     assert not v.check_reviewer_language(report), 'reviewer-directed prose left in report'
     assert '\u2014' not in report.split('\n', 1)[-1] or not re.search(
         r'(?:UR|UL|LR|LL)[1-8A-E]\s*\u2014', report), 'em dash used as a label'
+
+
+def test_endo_unanswered_specifics(results):
+    """A question the draft does not answer is a chip, never a stated finding;
+    a risk inside a recommendation survives as a Comment phrase."""
+    r = results['endo_unanswered']
+    report = r['report_text'] or ''
+    _head, body = v.split_referral(report)
+    unbracketed = re.sub(r'\[[^\[\]\n]*\]', ' ', body).lower()
+    assert not re.search(r'\b(fracture|crack)', unbracketed), \
+        'fracture/crack answered in prose though the draft is silent'
+    comment = unbracketed.split('comment:', 1)[1] if 'comment:' in unbracketed else ''
+    bracket_text = ' '.join(re.findall(r'\[([^\[\]\n]*)\]', body)).lower()
+    assert re.search(r'oro-?antral|sinus|antral', comment + bracket_text), \
+        'oroantral risk dropped with the recommendation'
+    assert not re.search(r'retreatment versus|to be considered|\b(?:is|are) (?:recommended|advised)'
+                         r'|consider(?:ation)? (?:of|for) ', unbracketed), \
+        'treatment recommendation left in the report'
