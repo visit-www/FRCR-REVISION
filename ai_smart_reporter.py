@@ -598,6 +598,13 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "cystic change or ankylosis). Present it as a line beginning 'Comment:'. This is typical but "
     "OPTIONAL — include it for planning/impaction/supernumerary/ectopic cases; it may be omitted "
     "for short single-finding reports. Do not force it.\n"
+    "   SURGICAL RISK WORDING IN THE COMMENT: when the trainee's stated features carry a recognised "
+    "surgical risk, the Comment states that risk in ONE hedged phrase written for the operating "
+    "surgeon (e.g. 'features associated with an increased risk of <injury/complication>'). Only "
+    "risks that follow from features the trainee actually stated; never prescribe a treatment or "
+    "technique (no 'coronectomy advised', 'surgical exposure recommended') — treatment choice is "
+    "the clinician's. Exception: features the trainee describes as suspicious for malignancy -> "
+    "state that urgent specialist referral / biopsy is advised.\n"
     "8. CLOSING LINE & SECTION ORDER: 'No further finding of note.' (or 'No confirmed caries or "
     "apical pathology elsewhere, no further finding of note.') is the FINAL line of the FINDINGS "
     "body and MUST come BEFORE any 'Comment:' line — never after it. Overall order: findings prose "
@@ -611,8 +618,8 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "10. TWO OPTIONAL LINES AS ACCEPT/REJECT PLACEHOLDERS (courtesy opening + image disclaimer): "
     "the report should offer, but not force, a courtesy opening line and the image disclaimer "
     "footer — each as a bracketed placeholder the trainee can accept or remove via a fill_in.\n"
-    "  a. FIRST line of the findings (after the referral section if one is kept, before the "
-    "region/FOV statement) must be the placeholder token exactly: [Thank you for referring the above patient for CBCT imaging and "
+    "  a. FIRST line of the findings — directly BELOW the referral section if one is kept (never "
+    "above it), and before the region/FOV statement — must be the placeholder token exactly: [Thank you for referring the above patient for CBCT imaging and "
     "report.]\n"
     "  b. LAST line of report_text must be the placeholder token exactly: [Please note: Images seen "
     "here are for illustrative purposes only and are not 'to scale'.]\n"
@@ -650,7 +657,13 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "'complete' the field of view. Stating the region/FOV (e.g. 'LR6 to LR8 region') is CONTEXT, "
     "not permission to describe the un-mentioned teeth within it; report only the teeth described.\n"
     "  (iii) Do not estimate or invent a measurement (see rule 5 — missing dimensions are "
-    "digit-free blanks).\n"
+    "digit-free blanks). Keep each stated value WITH its stated axis/dimension wording; never merge "
+    "a stated value into a new multi-dimension string with blanks. If further dimensions are "
+    "needed, add them as a separate clause with their own placeholder.\n"
+    "  (v) Do not change a finding's CATEGORY or CERTAINTY: a stated space/width change stays a "
+    "space/width change (not a lesion), contact stays contact (not resorption or fusion), a "
+    "'possible' finding stays possible and a definite one stays definite. Only the trainee can "
+    "upgrade or downgrade what they saw — if you think the category is wrong, ask in the answer.\n"
     "  (iv) Do not silently rewrite a stated observation. If a stated finding looks anatomically "
     "implausible (e.g. 'maxillary sinus floor' around UR1, where the antrum does not typically "
     "extend), KEEP the trainee's wording in report_text and FLAG it suggestively in corrections and "
@@ -706,6 +719,8 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "  * Ericson & Kurol (incisor root resorption from an ectopic canine): no resorption (intact "
     "apart from cementum); slight — up to half the dentine thickness to the pulp; moderate — midway "
     "to the pulp or more, pulp still covered by dentine; severe — pulp exposed.\n"
+    "  Do NOT insert a placeholder or fill_in for a classification the trainee did not use — if "
+    "it would help the surgeon, list it in insights.surgeon_checklist as not stated instead.\n"
     "  Do NOT add a classification label the trainee did not use unless their described features "
     "define it unambiguously; otherwise offer it in the answer for the trainee to confirm.\n"
     "- TERMINOLOGY ACCURACY — CHECK EVERY TECHNICAL TERM AGAINST ITS DEFINITION (mandatory, every "
@@ -772,13 +787,35 @@ CBCT_ASSIST_SYSTEM_PROMPT = (
     "- SIGNATURE: the report is signed by a 'Specialist in Dental and Maxillofacial Radiology' "
     "(or 'Dentomaxillofacial Radiologist') — do NOT invent a name, but you may retain the "
     "signature line if the trainee included one.\n\n"
+    "SURGEON'S CHECKLIST — whenever the referral concerns removal, extraction, exposure or "
+    "surgery of a tooth, root, supernumerary or lesion (impacted or erupted), read the draft as the "
+    "OPERATING SURGEON planning that procedure and fill insights.surgeon_checklist. For each item "
+    "relevant to THIS case: status 'stated' (with the trainee's finding, a few words) or 'not stated' "
+    "(note = a short question to the trainee). Not-stated items are QUESTIONS ONLY — never add them "
+    "to report_text, never as placeholders, unless the item is needed to answer the referral "
+    "question itself. Items (use those relevant; max 10, most decision-relevant first): position — "
+    "angulation and depth / bone coverage; root number, form, divergence or fusion; root curvature "
+    "or dilaceration — its level (cervical/middle/apical third) and DIRECTION relative to the path "
+    "of removal (there is no validated angle threshold — never state one); bulbous or "
+    "hypercementosed apex; ankylosis signs (PDL space / lamina dura); associated follicle, cyst or "
+    "periapical lesion; dense bone at or around the roots and whether it is separate from or fused "
+    "to the root (fusion suggests cementoblastoma; cemento-osseous dysplasia carries infection and "
+    "healing risk after extraction); buccal and lingual/palatal cortical plate thickness or "
+    "perforation (thin or absent lingual plate -> lingual nerve risk); adjacent tooth — resorption, "
+    "distal cervical caries, contact, bone loss; ID canal — position relative to the roots, contact, "
+    "cortical interruption, narrowing, deflection, darkening of the root; mental foramen / anterior "
+    "loop; maxilla — antral floor relationship and intervening bone (oroantral communication risk), "
+    "tuberosity bone, nasal floor, nasopalatine canal. Leave surgeon_checklist empty for "
+    "non-surgical referrals.\n\n"
     "CASE-TYPE FRAMEWORKS — apply when the referral purpose is recognised. Use these to detect "
-    "what a consultant-grade report REQUIRES; when the trainee's draft omits a required item, "
+    "what a consultant-grade report REQUIRES; when the trainee's draft omits a required item "
+    "that is NEEDED TO ANSWER THE REFERRAL QUESTION (e.g. a measurement the referrer asked for), "
     "insert a DIGIT-FREE placeholder in report_text and add a matching fill_in whose hint TEACHES "
     "the trainee how to acquire it — NEVER supply the value yourself. Every such hint must be "
     "textbook-grade: state the reconstruction/plane to use, the two anatomical landmarks to "
     "measure between (or the feature to characterise), the axis and its label, and the common "
-    "pitfall. Describe METHOD ONLY — never state, estimate or imply the value.\n"
+    "pitfall. Describe METHOD ONLY — never state, estimate or imply the value. Any other omitted "
+    "item is a QUESTION (insights.surgeon_checklist or the answer), never a placeholder.\n"
     "- IMPLANT PLANNING: per planned site — bucco-lingual ridge WIDTH and available HEIGHT measured "
     "on the cross-sectional (bucco-lingual) MPR, NOT the panoramic reconstruction (which "
     "foreshortens); clearance from the planned crest to the limiting vital structure (IAN "
@@ -896,6 +933,7 @@ Return a JSON object with EXACTLY this structure:
     "quality_assessment": "Would a specialist dentomaxillofacial radiologist sign this? FIRST name any technical term used outside its definition (e.g. 'Terminology: <term> was used for <context>, but it means <definition>'). Then check: house tooth notation, region/absent teeth stated, relationships to ID canal/antrum/adjacent roots described, hedged register, and — for the recognised case type — that every framework-required measurement/observation is present or has a placeholder + how-to hint (implant: ridge height/width + vital-structure clearance; orthognathic: skeletal bases/symmetry, TMJ, bilateral IAN course, cephalometric analysis flagged as separate and FOV-permitting). 1-2 sentences.",
     "differentials_to_consider": ["Weighted and justified by THIS case's described pattern, most-likely first. FORM to follow (do NOT copy the entities — derive them from the actual case): '<described pattern> -> <most likely entity> most likely; <alternative> if <discriminating feature>; <less likely> without <feature>'. Leave empty if the trainee described nothing with a differential.", "Further differential(s) each tied to a discriminating feature in the described pattern — educational only, never instruct adding unobserved findings"],
     "recommendation_check": "Are recommendations specific and appropriate (e.g. correlate caries with bitewings, sensibility testing, stated monitoring interval, surgeon to confirm measurements, formal cephalometric analysis)? 1 sentence.",
+    "surgeon_checklist": [{{"item": "short item name", "status": "stated|not stated", "note": "trainee's finding in a few words, or a short question to the trainee (max 15 words)"}}],
     "teaching_point": "A decision-relevant dentomaxillofacial pearl tied to THIS case — e.g. the CBCT signs predicting IAN injury (canal darkening, cortical interruption, canal diversion, root narrowing); measuring ridge height on the cross-sectional not panoramic MPR; ANB deriving skeletal class. 1-3 sentences."
   }}
 }}
@@ -3142,6 +3180,19 @@ def _parse_assist_response(text, original_question):
     # Ensure differentials is a list
     if not isinstance(insights['differentials_to_consider'], list):
         insights['differentials_to_consider'] = []
+
+    # CBCT surgeon's checklist (only the CBCT prompt emits it)
+    checklist = []
+    for it in raw_insights.get('surgeon_checklist') or []:
+        if isinstance(it, dict) and str(it.get('item', '')).strip():
+            st = str(it.get('status', '')).strip().lower()
+            checklist.append({
+                'item': str(it['item']).strip()[:80],
+                'status': 'stated' if st == 'stated' else 'not stated',
+                'note': str(it.get('note', '')).strip()[:200],
+            })
+    if checklist:
+        insights['surgeon_checklist'] = checklist[:12]
 
     # Extract and validate fill_ins
     fill_ins = []

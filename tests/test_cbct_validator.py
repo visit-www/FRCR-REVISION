@@ -205,3 +205,39 @@ def test_split_referral():
     head, rest = v.split_referral('Questions for the Radiologist\nQ about UL6?\nFindings\nUL6 ok.')
     assert 'UL6?' in head and rest.startswith('Findings')
     assert v.split_referral('UL6 ok.') == ('', 'UL6 ok.')
+
+
+def test_draft_error_chipped_when_output_splits_sentence():
+    parsed = {'report_text': 'A periapical radiolucency is present at UR4. '
+                             'The radiolucency extends mesially towards UR5.',
+              'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft='PA lucency UR4 extending mesially towards UR5.')
+    assert '[mesially towards UR5]' in parsed['report_text']
+
+
+def test_no_duplicate_orphan_chip_for_covered_placeholder():
+    parsed = {'report_text': 'It measures [__ mm] in the superoinferior dimension.',
+              'fill_ins': [{'placeholder': '[__ mm] in the superoinferior dimension',
+                            'label': 'SI', 'type': 'free_text'}],
+              'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft='lesion')
+    assert len(parsed['fill_ins']) == 1
+
+
+def test_courtesy_line_moved_below_referral():
+    report = ('[Thank you for referring the above patient for CBCT imaging and report.]\n'
+              'Clinical Indications: pain LL6\n\nLL5-LL7 region is imaged.')
+    parsed = {'report_text': report, 'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft=report)
+    out = parsed['report_text']
+    assert out.index('Clinical Indications') < out.index('[Thank you for referring')
+    assert out.index('[Thank you for referring') < out.index('LL5-LL7 region')
+
+
+def test_repeated_wrong_phrase_shares_one_chip():
+    parsed = {'report_text': 'A lesion at UR4 extends mesially towards UR5.\n'
+                             'Comment: Lesion UR4 extends mesially towards UR5.',
+              'fill_ins': [], 'corrections': [], 'soft_warnings': []}
+    v.apply_validation(parsed, draft='lesion UR4 extending mesially towards UR5')
+    assert parsed['report_text'].count('[mesially towards UR5]') == 2
+    assert sum(1 for f in parsed['fill_ins'] if f['placeholder'] == '[mesially towards UR5]') == 1

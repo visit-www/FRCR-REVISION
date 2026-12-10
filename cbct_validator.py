@@ -456,7 +456,7 @@ def _ensure_orphan_fill_ins(parsed):
     have = {fi.get('placeholder') for fi in parsed.get('fill_ins', [])}
     for m in re.finditer(r'\[[^\[\]\n]{2,300}\]', report):
         ph = m.group(0)
-        if ph in have:
+        if ph in have or any(ph in h for h in have if h):
             continue
         inner = ph[1:-1].strip()
         if re.fullmatch(r'[_\s.x×mm]*', inner) or '__' in inner:
@@ -470,6 +470,38 @@ def _ensure_orphan_fill_ins(parsed):
         have.add(ph)
 
 
+def _chip(report, fill_ins, iss):
+    """Turn a surviving impossible phrase into an options fill-in (never guesses)."""
+    span = iss['span']
+    if not iss.get('options') or span not in report or ('[' + span + ']') in report:
+        return report
+    ph = '[' + span + ']'
+    fill_ins.append({
+        'placeholder': ph, 'label': 'Check direction' if iss['class'] == 'direction' else 'Check',
+        'type': 'options', 'options': iss['options'] + [span],
+        'hint': iss['message'] + ' Choose the wording that matches the images '
+                '(the last option keeps your original).',
+    })
+    # Every copy (e.g. findings AND Comment) shares one chip: the frontend
+    # replaces all occurrences of a placeholder, so one choice fixes both.
+    return report.replace(span, ph)
+
+
+_COURTESY_RE = re.compile(r'\[Thank you for referring[^\]\n]*\]\s*\n?', re.IGNORECASE)
+
+
+def _courtesy_below_referral(head, rest):
+    """The courtesy line belongs directly below the referral section, never above it."""
+    m = _COURTESY_RE.search(head)
+    if not m:
+        return head, rest
+    line = m.group(0).strip()
+    head = (head[:m.start()] + head[m.end():]).lstrip('\n')
+    if not head.endswith('\n'):
+        head += '\n'
+    return head, '\n' + line + '\n\n' + rest.lstrip('\n')
+
+
 def apply_validation(parsed, draft='', clinical_question=''):
     """Run the deterministic net over the draft and the AI output; mutate parsed.
 
@@ -479,6 +511,7 @@ def apply_validation(parsed, draft='', clinical_question=''):
     """
     full_report = parsed.get('report_text') or ''
     report_head, report = split_referral(full_report)
+    report_head, report = _courtesy_below_referral(report_head, report)
     _draft_head, draft = split_referral(draft)
     warnings = list(parsed.get('soft_warnings') or [])
     fill_ins = list(parsed.get('fill_ins') or [])
@@ -503,22 +536,20 @@ def apply_validation(parsed, draft='', clinical_question=''):
                                 'reason': iss['message'][:120], 'type': 'terminology'})
             warn(iss['message'] + ' Corrected in the report — please confirm.')
             continue
-        span = iss['span']
-        if iss.get('options') and report.count(span) == 1 and ('[' + span + ']') not in report:
-            ph = '[' + span + ']'
-            report = report.replace(span, ph, 1)
-            fill_ins.append({
-                'placeholder': ph, 'label': 'Check direction' if iss['class'] == 'direction' else 'Check',
-                'type': 'options', 'options': iss['options'] + [span],
-                'hint': iss['message'] + ' Choose the wording that matches the images '
-                        '(the last option keeps your original).',
-            })
+        report = _chip(report, fill_ins, iss)
         warn(iss['message'])
 
     for iss in draft_issues:
         if (iss['class'], iss['span']) in out_spans:
             continue
         all_issues.append(iss)
+        # The AI may split the sentence so the output alone no longer shows the
+        # error (e.g. tooth in the previous sentence) — if the draft's wrong
+        # phrase survives verbatim, still give it a chip.
+        if iss.get('options') and iss['span'] in report:
+            report = _chip(report, fill_ins, iss)
+            warn(iss['message'])
+            continue
         if report and iss['class'] in ('direction', 'anatomy', 'classification', 'identity'):
             warn(iss['message'] + ' (This was in your draft — confirm the final report states '
                  'what you actually saw.)')

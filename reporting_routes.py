@@ -3164,6 +3164,74 @@ def smart_reporter_ai_assist():
     return jsonify(resp)
 
 
+@reporting_bp.route('/api/smart-reporter/cbct-second-read', methods=['POST'])
+@login_required
+def smart_reporter_cbct_second_read():
+    """Independent Gemini second read of a finalised CBCT report.
+
+    Called by the frontend in the background after the report renders. Does
+    not consume the user's Smart Reporter quota; throttled per user instead.
+    Never sends patient-identifiable text to Gemini (checked here regardless
+    of any PII override the user gave for the main Anthropic call).
+    """
+    data = request.get_json(silent=True) or {}
+    draft = (data.get('draft') or '').strip()
+    report_text = (data.get('report_text') or '').strip()
+    if not draft or not report_text:
+        return jsonify({'status': 'skipped', 'reason': 'nothing to check', 'flags': []})
+    if len(draft) > 20000 or len(report_text) > 20000:
+        return jsonify({'status': 'skipped', 'reason': 'too long', 'flags': []})
+
+    # Throttle: 60 second reads per user per hour.
+    try:
+        from models import AIAuditLog
+        from datetime import timedelta
+        since = datetime.utcnow() - timedelta(hours=1)
+        n = db.session.query(AIAuditLog).filter(
+            AIAuditLog.user_id == current_user.id,
+            AIAuditLog.action == 'cbct_second_read',
+            AIAuditLog.created_at >= since).count()
+        if n >= 60:
+            return jsonify({'status': 'skipped', 'reason': 'rate limited', 'flags': []})
+    except Exception as exc:
+        logger.warning("CBCT second read throttle check failed: %s", exc)
+
+    fields = {
+        'clinical_question': (data.get('clinical_question') or '')[:2000],
+        'answer': (data.get('answer') or '')[:4000],
+        'corrections': data.get('corrections') if isinstance(data.get('corrections'), list) else [],
+        'fill_ins': data.get('fill_ins') if isinstance(data.get('fill_ins'), list) else [],
+        'insights': data.get('insights') if isinstance(data.get('insights'), dict) else {},
+    }
+
+    # PII guard for the second provider (independent of X-PII-Override).
+    try:
+        from pii_guard import check_pii, _extract_strings
+        texts = [draft, report_text] + _extract_strings(fields)
+        if any(check_pii(t) for t in texts if t):
+            return jsonify({'status': 'skipped', 'reason': 'pii', 'flags': []})
+    except Exception as exc:
+        logger.warning("CBCT second read PII check failed — skipping: %s", exc)
+        return jsonify({'status': 'skipped', 'reason': 'pii check unavailable', 'flags': []})
+
+    from cbct_second_read import second_read
+    result = second_read(draft, report_text, **fields)
+
+    try:
+        from models import log_ai_usage
+        log_ai_usage(current_user.id, 'cbct_second_read', provider='google',
+                     model=result.get('model') or '', input_summary=report_text[:200],
+                     input_tokens=result.get('input_tokens'),
+                     output_tokens=result.get('output_tokens'),
+                     status='success' if result.get('status') == 'ok' else 'error',
+                     error_message=result.get('error'), duration_ms=result.get('elapsed_ms'))
+    except Exception as exc:
+        logger.warning("CBCT second read usage log failed: %s", exc)
+
+    return jsonify({'status': result.get('status'), 'flags': result.get('flags', []),
+                    'model': result.get('model'), 'reason': result.get('error') or ''})
+
+
 ALLOWED_REPORT_ACTIONS = {'mdt', 'sba', 'viva', 'email_colleague', 'email_patient'}
 
 @reporting_bp.route('/api/smart-reporter/report-action', methods=['POST'])

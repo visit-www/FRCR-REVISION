@@ -1070,6 +1070,14 @@
                                                 <div><strong>Recommendations:</strong> <span id="insightRecommendationText"></span></div>
                                             </div>
                                         </div>
+                                        <div id="insightSurgeon" class="mb-2 d-none">
+                                            <div class="d-flex align-items-start">
+                                                <i class="fas fa-user-md me-2 mt-1" style="color: #6b46c1; font-size: 0.7rem;"></i>
+                                                <div class="flex-grow-1"><strong>Surgeon's checklist:</strong>
+                                                    <ul id="insightSurgeonList" class="mb-0 ps-3" style="list-style: none;"></ul>
+                                                </div>
+                                            </div>
+                                        </div>
                                         <div id="insightTeaching" class="d-none">
                                             <div class="d-flex align-items-start">
                                                 <i class="fas fa-lightbulb me-2 mt-1" style="color: #e96304; font-size: 0.7rem;"></i>
@@ -2819,6 +2827,8 @@ document.addEventListener('DOMContentLoaded', function() {
         state.aiAssistInsights = {};
         state.hardBlockers = [];
         state.softWarnings = [];
+        state._secondReadSeq = (state._secondReadSeq || 0) + 1; // drop any in-flight second read
+        if (typeof _setSecondReadBadge === 'function') _setSecondReadBadge('hide');
         // Clear a CQ that was auto-detected from the previous pasted draft
         // (a CQ the user typed is left alone).
         if (state._cqAutoDetected) {
@@ -4057,6 +4067,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 differentials_to_consider: [...new Set([...(oldIns.differentials_to_consider || []), ...(newIns.differentials_to_consider || [])])],
                 recommendation_check: (newIns.recommendation_check || '').trim() || (oldIns.recommendation_check || ''),
                 teaching_point: (newIns.teaching_point || '').trim() || (oldIns.teaching_point || ''),
+                // Replaced per response (a checklist describes one report, not a running list)
+                surgeon_checklist: (newIns.surgeon_checklist && newIns.surgeon_checklist.length)
+                    ? newIns.surgeon_checklist
+                    : (data.response_type === 'full_report' ? [] : (oldIns.surgeon_checklist || [])),
             };
 
             // Safety blockers (replace on each response — not accumulated)
@@ -4065,6 +4079,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // RadInsight Peer Review data (if present)
             state.latestPeerReview = data.peer_review || null;
+
+            // CBCT: independent Gemini second read of the finalised report, in the
+            // background so the report is never delayed.
+            if (ctx.isCbct && data.response_type === 'full_report' && (data.report_text || '').trim()) {
+                _runCbctSecondRead(assistPayload.report_text, data, ctx.clinicalQuestion || data.detected_clinical_question || '');
+            } else {
+                _setSecondReadBadge('hide');
+            }
 
             // Show model indicator (helps verify Opus vs Sonnet routing)
             var _modelUsed = data.model_used || '';
@@ -5303,9 +5325,26 @@ document.addEventListener('DOMContentLoaded', function() {
         const ins = state.aiAssistInsights;
         const hasInsights = ins.clinical_question_coverage || ins.quality_assessment ||
             (ins.differentials_to_consider && ins.differentials_to_consider.length) ||
-            ins.recommendation_check || ins.teaching_point;
+            ins.recommendation_check || ins.teaching_point ||
+            (ins.surgeon_checklist && ins.surgeon_checklist.length);
 
         if (hasInsights) {
+            // Surgeon's checklist (CBCT): not-stated items first — they are questions for you
+            var surgEl = document.getElementById('insightSurgeon');
+            var surgList = document.getElementById('insightSurgeonList');
+            if (surgEl && surgList) {
+                var items = (ins.surgeon_checklist || []).slice().sort(function(a, b) {
+                    return (a.status === 'stated') - (b.status === 'stated');
+                });
+                surgList.innerHTML = items.map(function(it) {
+                    var stated = it.status === 'stated';
+                    var icon = stated ? '<i class="fas fa-check" style="color: var(--brand-success); width: 1em;"></i>'
+                                      : '<i class="fas fa-question-circle" style="color: var(--brand-primary); width: 1em;"></i>';
+                    return '<li>' + icon + ' <strong>' + escapeHtml(it.item) + '</strong>' +
+                           (it.note ? ' — ' + escapeHtml(it.note) : '') + '</li>';
+                }).join('');
+                surgEl.classList.toggle('d-none', items.length === 0);
+            }
             renderInsight('insightCoverage', 'insightCoverageText', ins.clinical_question_coverage);
             renderInsight('insightQuality', 'insightQualityText', ins.quality_assessment);
             renderInsight('insightRecommendation', 'insightRecommendationText', ins.recommendation_check);
@@ -5370,6 +5409,85 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // --- Safety blocker pills ---
         _renderSafetyPills();
+    }
+
+    // ── CBCT second read (Gemini) ──
+    function _setSecondReadBadge(mode, flags) {
+        var badge = document.getElementById('secondReadBadge');
+        var anchor = document.getElementById('modelUsedBadge');
+        if (!badge && anchor) {
+            badge = document.createElement('span');
+            badge.id = 'secondReadBadge';
+            badge.className = 'badge ms-1';
+            badge.style.cssText = 'font-size: 0.6rem; font-weight: 600;';
+            anchor.parentNode.insertBefore(badge, anchor.nextSibling);
+        }
+        if (!badge) return;
+        badge.classList.remove('d-none', 'bg-light', 'text-muted', 'border', 'bg-success', 'bg-warning', 'text-dark');
+        if (mode === 'hide') { badge.classList.add('d-none'); return; }
+        if (mode === 'running') {
+            badge.classList.add('bg-light', 'text-muted', 'border');
+            badge.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Second read';
+            badge.title = 'An independent model (Gemini) is checking the report against your draft';
+        } else if (mode === 'ok') {
+            var n = (flags || []).length;
+            if (n === 0) {
+                badge.classList.add('bg-success');
+                badge.innerHTML = '<i class="fas fa-check me-1"></i>Second read';
+                badge.title = 'Independent second read (Gemini) found no problems';
+            } else {
+                badge.classList.add('bg-warning', 'text-dark');
+                badge.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>Second read: ' + n;
+                badge.title = 'Independent second read (Gemini) raised ' + n + ' point(s) — see the amber warnings';
+            }
+        } else {
+            badge.classList.add('bg-light', 'text-muted', 'border');
+            badge.innerHTML = 'Second read unavailable';
+            badge.title = flags || 'The second read could not run';
+        }
+    }
+
+    function _runCbctSecondRead(draftText, data, cq) {
+        var seq = (state._secondReadSeq || 0) + 1;
+        state._secondReadSeq = seq;
+        _setSecondReadBadge('running');
+        fetch('/api/smart-reporter/cbct-second-read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                draft: draftText || '',
+                report_text: data.report_text || '',
+                clinical_question: cq || '',
+                answer: data.answer || '',
+                corrections: data.corrections || [],
+                fill_ins: data.fill_ins || [],
+                insights: data.insights || {},
+            }),
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (seq !== state._secondReadSeq) return; // a newer report replaced this one
+            if (res.pii_blocked) { _setSecondReadBadge('error', 'Skipped: patient-identifiable text detected'); return; }
+            if (res.status === 'ok') {
+                var flags = res.flags || [];
+                flags.forEach(function(f) {
+                    var msg = 'Second read: ' + f.issue;
+                    if (f.statement) msg += ' — "' + f.statement + '"';
+                    if (f.suggestion) msg += ' → ' + f.suggestion;
+                    state.softWarnings.push(msg);
+                });
+                _setSecondReadBadge('ok', flags);
+                _renderSafetyPills();
+            } else {
+                var why = res.reason === 'pii' ? 'Skipped: patient-identifiable text detected'
+                        : (res.status === 'skipped' ? 'Skipped: ' + (res.reason || '')
+                        : 'Second read unavailable' + (res.reason ? ': ' + res.reason : ''));
+                _setSecondReadBadge('error', why);
+            }
+        })
+        .catch(function() {
+            if (seq === state._secondReadSeq) _setSecondReadBadge('error', 'Second read could not run');
+        });
     }
 
     function _renderSafetyPills() {
