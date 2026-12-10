@@ -2837,6 +2837,7 @@ document.addEventListener('DOMContentLoaded', function() {
         state.hardBlockers = [];
         state.softWarnings = [];
         state.secondReadFlags = [];
+        state._secondReadRaw = [];
         state._secondReadSeq = (state._secondReadSeq || 0) + 1; // drop any in-flight second read
         if (typeof _setSecondReadBadge === 'function') _setSecondReadBadge('hide');
         // Clear a CQ that was auto-detected from the previous pasted draft
@@ -4095,7 +4096,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Safety blockers (replace on each response — not accumulated)
             state.hardBlockers = data.hard_blockers || [];
             state.softWarnings = data.soft_warnings || [];
-            if (data.response_type === 'full_report') state.secondReadFlags = [];
+            if (data.response_type === 'full_report') { state.secondReadFlags = []; state._secondReadRaw = []; }
 
             // RadInsight Peer Review data (if present)
             state.latestPeerReview = data.peer_review || null;
@@ -5514,6 +5515,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 // Kept separately from softWarnings: those clear when the AI's own
                 // corrections are resolved, but a second-read flag (which may dispute
                 // one of those corrections) must stay until the next report.
+                state._secondReadRaw = flags;
+                state._secondReadCtx = { draft: draftText || '', cq: cq || '' };
                 state.secondReadFlags = flags.map(function(f) {
                     var msg = 'Second read: ' + f.issue;
                     if (f.statement) msg += ' ("' + f.statement + '")';
@@ -5534,6 +5537,65 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    // "Fix with AI": Claude turns each second-read flag into a chip in the
+    // CURRENT editor text (patches apply only where the flagged text still exists).
+    window.fixSecondReadFlags = function(btn) {
+        var out = document.getElementById('editorOutput');
+        var flags = state._secondReadRaw || [];
+        if (!out || !out.value || !flags.length) return;
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Fixing'; }
+        var ctx = state._secondReadCtx || {};
+        fetch('/api/smart-reporter/cbct-repair', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                draft: ctx.draft || '', report_text: out.value, flags: flags,
+                clinical_question: ctx.cq || '',
+                fill_ins: (state.aiAssistFillIns || []).filter(function(fi) { return fi.status === 'pending'; })
+                    .map(function(fi) { return { placeholder: fi.placeholder }; }),
+            }),
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (res.status !== 'ok') {
+                showToast(res.reason === 'pii' ? 'Skipped: patient-identifiable text detected.'
+                          : 'Fix with AI unavailable' + (res.reason ? ': ' + res.reason : '') + '.', 'warning');
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-magic me-1"></i>Fix with AI'; }
+                return;
+            }
+            out.value = res.report_text;
+            state.outputText = res.report_text;
+            (res.fill_ins || []).forEach(function(fi) {
+                state.aiAssistFillIns.push(Object.assign({}, fi, { status: 'pending' }));
+            });
+            // Drop the flags that were handled (applied or judged not a problem).
+            var done = {};
+            (res.results || []).forEach(function(r) { if (r.status !== 'not_applied') done[r.flag] = r; });
+            var keepRaw = [], keepMsg = [], disputed = [];
+            flags.forEach(function(f, i) {
+                if (!done[i]) { keepRaw.push(f); keepMsg.push(state.secondReadFlags[i]); }
+                else if (done[i].status === 'skipped') {
+                    // Claude disagrees with Gemini: keep the point visible with its reason.
+                    disputed.push(state.secondReadFlags[i] + ' [Claude: not changed. ' + (done[i].reason || '') + ']');
+                }
+            });
+            state._secondReadRaw = keepRaw;
+            state.secondReadFlags = keepMsg.concat(disputed);
+            renderFillIns();
+            _renderPacsDiffView(state.aiAssistCorrections, 'finalize');
+            _renderSafetyPills();
+            var nApplied = (res.results || []).filter(function(r) { return r.status === 'applied'; }).length;
+            var nSkipped = (res.results || []).filter(function(r) { return r.status === 'skipped'; }).length;
+            showToast(nApplied + ' point(s) added as choices in your report' +
+                      (nSkipped ? '; ' + nSkipped + ' not changed (reason shown in the warning)' : '') +
+                      (keepRaw.length ? '; ' + keepRaw.length + ' left for you to check' : '') + '.', 'info', 6000);
+        })
+        .catch(function() {
+            showToast('Fix with AI could not run.', 'warning');
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-magic me-1"></i>Fix with AI'; }
+        });
+    };
+
     function _renderSafetyPills() {
         var hardBanner = document.getElementById('aiHardBlockersBanner');
         var hardList = document.getElementById('hardBlockersList');
@@ -5550,8 +5612,11 @@ document.addEventListener('DOMContentLoaded', function() {
         var softBanner = document.getElementById('aiSoftWarningsBanner');
         var softList = document.getElementById('softWarningsList');
         var allSoft = (state.softWarnings || []).concat(state.secondReadFlags || []);
+        var fixBtn = (state._secondReadRaw && state._secondReadRaw.length)
+            ? '<button type="button" class="btn btn-sm btn-brand-primary py-0 px-2" style="font-size:0.75rem;" onclick="fixSecondReadFlags(this)" title="Claude turns each second-read point into a choice in your report; you still decide"><i class="fas fa-magic me-1"></i>Fix with AI</button>'
+            : '';
         if (allSoft.length) {
-            softList.innerHTML = allSoft.map(function(w) {
+            softList.innerHTML = fixBtn + allSoft.map(function(w) {
                 return '<span class="badge rounded-pill d-inline-flex align-items-center gap-1 py-1 px-2" style="background:#fff3cd;color:#664d03;font-size:0.75rem;font-weight:600;border:1px solid #ffc107;white-space:normal;text-align:left;"><i class="fas fa-exclamation-circle" style="font-size:0.65rem;"></i>' + w.replace(/</g, '&lt;') + '</span>';
             }).join('');
             softBanner.classList.remove('d-none');

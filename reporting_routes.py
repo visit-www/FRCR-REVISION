@@ -3241,6 +3241,68 @@ def smart_reporter_cbct_second_read():
                     'model': result.get('model'), 'reason': result.get('error') or ''})
 
 
+@reporting_bp.route('/api/smart-reporter/cbct-repair', methods=['POST'])
+@login_required
+def smart_reporter_cbct_repair():
+    """'Fix with AI' on second-read flags: Claude turns each flagged statement
+    into a chip in the CURRENT report text. The trainee still decides.
+
+    Trainee-triggered (button), not automatic, so it never races edits.
+    Throttled per user; PII-checked; cost-tracked.
+    """
+    data = request.get_json(silent=True) or {}
+    draft = (data.get('draft') or '').strip()
+    report_text = (data.get('report_text') or '').strip()
+    flags = data.get('flags') if isinstance(data.get('flags'), list) else []
+    existing = data.get('fill_ins') if isinstance(data.get('fill_ins'), list) else []
+    cq = (data.get('clinical_question') or '')[:2000]
+    if not draft or not report_text or not flags:
+        return jsonify({'status': 'skipped', 'reason': 'nothing to fix'})
+    if len(draft) > 20000 or len(report_text) > 20000:
+        return jsonify({'status': 'skipped', 'reason': 'too long'})
+
+    try:
+        from models import AIAuditLog
+        from datetime import timedelta
+        since = datetime.utcnow() - timedelta(hours=1)
+        n = db.session.query(AIAuditLog).filter(
+            AIAuditLog.user_id == current_user.id,
+            AIAuditLog.action == 'cbct_repair',
+            AIAuditLog.created_at >= since).count()
+        if n >= 30:
+            return jsonify({'status': 'skipped', 'reason': 'rate limited'})
+    except Exception as exc:
+        logger.warning("CBCT repair throttle check failed: %s", exc)
+
+    try:
+        from pii_guard import check_pii, _extract_strings
+        texts = [draft, report_text, cq] + _extract_strings({'flags': flags})
+        if any(check_pii(t) for t in texts if t):
+            return jsonify({'status': 'skipped', 'reason': 'pii'})
+    except Exception as exc:
+        logger.warning("CBCT repair PII check failed, skipping: %s", exc)
+        return jsonify({'status': 'skipped', 'reason': 'pii check unavailable'})
+
+    import time as _time
+    t0 = _time.time()
+    from cbct_repair import repair
+    from ai_cost_tracker import track_ai_call
+    try:
+        result = repair(draft, report_text, flags, cq, existing)
+    except Exception as exc:
+        logger.error("CBCT repair failed: %s", exc.__class__.__name__)
+        track_ai_call(current_user.id, 'cbct_repair', model='claude-sonnet-4-6',
+                      input_summary=report_text[:200], status='error',
+                      error_message=str(exc)[:300], auto_capture_tokens=False)
+        return jsonify({'status': 'error', 'reason': 'repair failed'}), 502
+
+    track_ai_call(current_user.id, 'cbct_repair', model=result.get('model') or 'claude-sonnet-4-6',
+                  input_tokens=result.get('input_tokens'), output_tokens=result.get('output_tokens'),
+                  input_summary=report_text[:200], duration_ms=int((_time.time() - t0) * 1000))
+    return jsonify({'status': 'ok', 'report_text': result['report_text'],
+                    'fill_ins': result['fill_ins'], 'results': result['results']})
+
+
 ALLOWED_REPORT_ACTIONS = {'mdt', 'sba', 'viva', 'email_colleague', 'email_patient'}
 
 @reporting_bp.route('/api/smart-reporter/report-action', methods=['POST'])
