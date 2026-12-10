@@ -224,7 +224,8 @@ if DATABASE_URL:
     # Sanitize: strip embedded newlines and literal \n (common when loading from .env)
     DATABASE_URL = DATABASE_URL.strip().replace('\n', '').replace('\r', '').replace('\\n', '')
     # PostgreSQL on Vercel or external
-    logger.info(f"Using PostgreSQL: {DATABASE_URL[:60]}...")
+    # Log the host only: the URL carries the password.
+    logger.info("Using PostgreSQL host: %s", DATABASE_URL.split('@', 1)[-1].split('/', 1)[0])
     # Handle both postgres:// and postgresql:// schemes
     db_uri = DATABASE_URL.replace('postgres://', 'postgresql://')
     
