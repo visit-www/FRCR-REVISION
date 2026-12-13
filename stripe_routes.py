@@ -51,6 +51,16 @@ LOOKUP_KEYS = {
     },
 }
 
+# Shown above the Pay button on every Checkout page. Indian-issued cards block
+# international / foreign-currency online payments by default, so they get
+# declined with `transaction_not_allowed` (seen on live, Dec 2026).
+CHECKOUT_CARD_NOTE = (
+    'Paying with a card issued in India? Turn on international online '
+    'transactions for your card in your banking app first, otherwise your '
+    'bank may decline this GBP payment.'
+)
+CHECKOUT_CUSTOM_TEXT = {'submit': {'message': CHECKOUT_CARD_NOTE}}
+
 # Cache resolved price IDs (lookup_key → price_id) so we don't call Stripe on every request
 _resolved_prices = {}
 
@@ -239,6 +249,7 @@ def create_checkout_session():
             cancel_url=f'{BASE_URL}/stripe/cancel',
             metadata={'user_id': str(current_user.id), 'plan': plan},
             allow_promotion_codes=True,
+            custom_text=CHECKOUT_CUSTOM_TEXT,
         )
         return jsonify({'checkout_url': session.url})
     except Exception as e:
@@ -282,6 +293,7 @@ def buy_credits():
                 'type': 'credit_pack',
                 'credits': str(CREDITS_PER_PACK),
             },
+            custom_text=CHECKOUT_CUSTOM_TEXT,
         )
         return jsonify({'checkout_url': session.url})
     except Exception as e:
@@ -550,8 +562,15 @@ def stripe_webhook():
     logger.info(f"Stripe webhook: {event_type}")
 
     try:
-        if event_type == 'checkout.session.completed':
+        if event_type in ('checkout.session.completed',
+                          'checkout.session.async_payment_succeeded'):
+            # Delayed methods (UPI AutoPay, PayPal, Bacs) complete checkout
+            # with payment_status='unpaid'; fulfilment waits for async success.
             _handle_checkout_completed(data_obj)
+        elif event_type == 'checkout.session.async_payment_failed':
+            logger.warning(
+                f"Async checkout payment failed: session={_get(data_obj, 'id')} "
+                f"customer={_get(data_obj, 'customer')} metadata={_get(data_obj, 'metadata')}")
         elif event_type == 'customer.subscription.updated':
             _handle_subscription_updated(data_obj)
         elif event_type == 'customer.subscription.deleted':
@@ -597,6 +616,15 @@ def _handle_checkout_completed(session_obj):
         return
 
     metadata = _get(session_obj, 'metadata', {})
+
+    # Never grant access before money clears. 'paid' and
+    # 'no_payment_required' (100% promo codes) are fulfilled; 'unpaid' means a
+    # delayed method is still processing — checkout.session.async_payment_succeeded
+    # re-enters this handler once it settles.
+    payment_status = _get(session_obj, 'payment_status')
+    if payment_status == 'unpaid':
+        logger.info(f"Checkout {_get(session_obj, 'id')} for user {user.id} awaiting async payment")
+        return
 
     # ── Credit pack purchase (one-time payment) ──
     if _get(metadata, 'type') == 'credit_pack':
