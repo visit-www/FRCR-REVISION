@@ -353,6 +353,55 @@ def log_case_view(case_id, user_id, time_spent_seconds=None):
 
 # ==================== USER DELETE HELPERS ====================
 
+def _sweep_user_foreign_keys(user_id):
+    """Null out / delete every remaining row that references user.id.
+
+    PostgreSQL only (production). Returns {"table.column": "nulled N" | "deleted N" | "failed: ..."}.
+    Each statement runs in a SAVEPOINT so one failure doesn't abort the rest;
+    if something still blocks, the final user DELETE reports it.
+    """
+    from sqlalchemy import text
+    from models import db
+    result = {}
+    if db.engine.dialect.name != 'postgresql':
+        return result
+    fks = db.session.execute(text("""
+        SELECT kcu.table_name, kcu.column_name, col.is_nullable, rc.delete_rule
+        FROM information_schema.referential_constraints rc
+        JOIN information_schema.key_column_usage kcu
+          ON kcu.constraint_name = rc.constraint_name AND kcu.constraint_schema = rc.constraint_schema
+        JOIN information_schema.constraint_column_usage ccu
+          ON ccu.constraint_name = rc.constraint_name AND ccu.constraint_schema = rc.constraint_schema
+        JOIN information_schema.columns col
+          ON col.table_schema = kcu.table_schema AND col.table_name = kcu.table_name
+         AND col.column_name = kcu.column_name
+        WHERE ccu.table_name = 'user' AND ccu.column_name = 'id'
+          AND kcu.table_schema = current_schema()
+    """)).fetchall()
+
+    def q(ident):
+        return '"' + str(ident).replace('"', '""') + '"'
+
+    for table, column, is_nullable, delete_rule in fks:
+        if table == 'user' or delete_rule in ('CASCADE', 'SET NULL'):
+            continue  # self-references handled by ORM; DB already resolves these
+        key = f'{table}.{column}'
+        if is_nullable == 'YES':
+            sql = f'UPDATE {q(table)} SET {q(column)} = NULL WHERE {q(column)} = :uid'
+            verb = 'nulled'
+        else:
+            sql = f'DELETE FROM {q(table)} WHERE {q(column)} = :uid'
+            verb = 'deleted'
+        try:
+            with db.session.begin_nested():
+                n = db.session.execute(text(sql), {'uid': user_id}).rowcount
+            if n:
+                result[key] = f'{verb} {n}'
+        except Exception as e:  # noqa: BLE001 — record and continue
+            result[key] = f'failed: {str(e).splitlines()[0][:200]}'
+    return result
+
+
 def delete_user_completely(target_user):
     """
     Permanently delete a user and clean up related data sensibly.
@@ -525,6 +574,15 @@ def delete_user_completely(target_user):
         AIAuditLog.query.filter_by(user_id=user_id).update(
             {'user_id': None}, synchronize_session=False
         )
+
+        # ===== SWEEP ANY REMAINING FOREIGN KEYS TO user.id =====
+        # The explicit steps above encode policy for known tables, but new
+        # models keep adding FKs to user.id (Dec 2026: ~40 unhandled, e.g.
+        # radiology_pearl.created_by_user_id blocked admin deletes). Ask the DB
+        # which FKs still reference this user and resolve each one:
+        #   nullable column  -> SET NULL (keep shared content, drop author link)
+        #   NOT NULL column  -> DELETE the user's rows
+        stats['fk_sweep'] = _sweep_user_foreign_keys(user_id)
 
         # ===== DELETE THE USER =====
         db.session.delete(target_user)

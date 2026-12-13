@@ -793,6 +793,7 @@ def delete_user(user_id):
             }), 200
         
         # Perform complete deletion with cleanup
+        stripe_customer_id = getattr(user, 'stripe_customer_id', None)
         success, result = delete_user_completely(user)
         
         if not success:
@@ -800,6 +801,21 @@ def delete_user(user_id):
             return jsonify({'error': f'Failed to delete user: {result}'}), 500
         
         stats = result
+
+        # Stop billing a deleted account: cancel any live Stripe subscriptions
+        # (immediately, no refund). Done after the DB delete succeeds so a
+        # failed delete never leaves a user with a cancelled subscription.
+        stats['stripe_subscriptions_cancelled'] = 0
+        if stripe_customer_id:
+            try:
+                import stripe
+                for sub in stripe.Subscription.list(customer=stripe_customer_id, status='all', limit=20).auto_paging_iter():
+                    if sub.status in ('active', 'trialing', 'past_due', 'unpaid', 'incomplete'):
+                        stripe.Subscription.cancel(sub.id)
+                        stats['stripe_subscriptions_cancelled'] += 1
+            except Exception as stripe_err:
+                logger.error(f"User {email} deleted but Stripe cancellation failed for {stripe_customer_id}: {stripe_err}")
+                stats['stripe_cancel_error'] = str(stripe_err)[:200]
         logger.warning(
             f"Admin {current_user.email} DELETED user {email} (role: {user_role}). "
             f"Cleanup: {stats['notes_deleted']} notes, {stats['highlights_deleted']} highlights, "
