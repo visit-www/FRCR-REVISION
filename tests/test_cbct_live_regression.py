@@ -27,6 +27,11 @@ if not os.environ.get('CLAUDE_API_KEY') and os.path.exists('.env'):
         if _line.startswith('CLAUDE_API_KEY='):
             os.environ['CLAUDE_API_KEY'] = _line.split('=', 1)[1].strip().strip('"').strip("'")
 
+try:  # GEMINI_API_KEY (second reader) lives in .env; never overrides the shell
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
+except ImportError:
+    pass
 import ai_smart_reporter as asr  # noqa: E402
 import cbct_validator as v  # noqa: E402
 
@@ -104,18 +109,74 @@ CASES = {
         ['patent', 'fracture'], False),
 }
 
-MAX_PLACEHOLDERS_NO_QUESTION = 3   # the two accept/remove lines + at most one chip
+# Dec 2026 real-case classes (synthetic, different tooth): root-canal relationship never
+# described (must not be invented), odd root term, definite perforation, radiolucency next
+# to a restoration (artefact chip), fused roots (two-way surgical effect).
+CASES['lr8_endo_perio'] = (
+    "Clinical indications\nLR8 for removal. OPG suggests LR8 roots superimposed on the ID canal.\n\n"
+    "Observations\nLR7 to LR8 imaged. LR8 erupted, radiolucency beneath the radiopaque occlusal "
+    "restoration reaching the pulp horn. Mesial and buccal roots fused. Two mesial and one distal "
+    "canal seen at the pulp floor. Periapical radiolucency LR8 joining a buccal marginal defect along "
+    "the root surface, J-shaped, communicating with LR7. Lesion approaching the ID canal buccally. "
+    "Perforation of the lingual cortical plate at the distal root. LR7 crown intact, J-shaped "
+    "radiolucency along the distal lingual wall joining the LR8 lesion.",
+    ['buccal'], True)
+
+
+WRITER_MODEL = os.environ.get('CBCT_WRITER_MODEL', 'claude-opus-4-6')
+CONSENSUS = os.environ.get('CBCT_CONSENSUS') == '1'   # Gemini audit + Sonnet repair after the writer
+
+
+def _run_case(name, draft):
+    import time
+    t0 = time.time()
+    for attempt in range(3):   # transient connection drops under parallel load
+        try:
+            r = asr.unified_ai_assist(
+                draft, 'Finalize this report', modality='CBCT', body_section='Dental / Maxillofacial',
+                model_override=WRITER_MODEL, is_cbct=True)
+            break
+        except asr.SmartReporterError as e:
+            if 'connection' not in str(e).lower() or attempt == 2:
+                raise
+            time.sleep(5)
+            t0 = time.time()
+    r['_t_write'] = time.time() - t0
+    r['_t_check'] = r['_t_fix'] = 0.0
+    r['_flags'] = 0
+    if CONSENSUS:
+        import cbct_second_read, cbct_repair
+        cq = v.extract_clinical_question(draft)
+        t1 = time.time()
+        sr = cbct_second_read.second_read(draft, r['report_text'] or '', cq, r.get('answer') or '',
+                                          r.get('corrections'), r.get('fill_ins'), r.get('insights'))
+        r['_t_check'] = time.time() - t1
+        flags = sr.get('flags') or []
+        r['_flags'] = len(flags)
+        r['_second_read_status'] = sr.get('status')
+        if flags:
+            t2 = time.time()
+            rep = cbct_repair.repair(draft, r['report_text'] or '', flags, cq, r.get('fill_ins'))
+            r['_t_fix'] = time.time() - t2
+            r['report_text'] = rep['report_text']
+            r['fill_ins'] = (r.get('fill_ins') or []) + (rep.get('fill_ins') or [])
+            r['_repair_results'] = rep.get('results')
+    return r
 
 
 @pytest.fixture(scope='module')
 def results():
-    out = {}
-    for name, (draft, _errs, _surg) in CASES.items():
-        out[name] = asr.unified_ai_assist(
-            draft, 'Finalize this report', modality='CBCT', body_section='Dental / Maxillofacial',
-            model_override='claude-opus-4-6', is_cbct=True)
+    import concurrent.futures as cf
+    with cf.ThreadPoolExecutor(int(os.environ.get('CBCT_PARALLEL', '4'))) as ex:
+        futs = {name: ex.submit(_run_case, name, draft) for name, (draft, _e, _s) in CASES.items()}
+        out = {name: f.result() for name, f in futs.items()}
     total = sum(r.get('output_tokens') or 0 for r in out.values())
-    print(f"\nLIVE CBCT regression: total output tokens {total}")
+    print(f"\nLIVE CBCT regression [{WRITER_MODEL}{' + Gemini consensus' if CONSENSUS else ''}]: "
+          f"writer output tokens {total}")
+    for name, r in out.items():
+        print(f"  {name:22} write {r['_t_write']:5.1f}s  check {r['_t_check']:5.1f}s  "
+              f"fix {r['_t_fix']:5.1f}s  total {r['_t_write'] + r['_t_check'] + r['_t_fix']:5.1f}s  "
+              f"flags {r['_flags']} {r.get('_second_read_status') or ''}")
     return out
 
 
@@ -155,8 +216,10 @@ def test_case(results, name):
                              r'(is |was |were )?(stated|provided|given)', (r['answer'] or '').lower())
 
     # without a referral question the report is not padded with framework blanks
+    # (unstated items become must_check questions, not '__' fields to fill in)
     if name == 'no_question':
-        assert len(placeholders) <= MAX_PLACEHOLDERS_NO_QUESTION, placeholders
+        blanks = [p for p in placeholders if '__' in p]
+        assert not blanks, f'framework blanks for unstated items: {blanks}'
 
 
 def test_visibility_case_specifics(results):
@@ -196,3 +259,27 @@ def test_endo_unanswered_specifics(results):
     assert not re.search(r'retreatment versus|to be considered|\b(?:is|are) (?:recommended|advised)'
                          r'|consider(?:ation)? (?:of|for) ', unbracketed), \
         'treatment recommendation left in the report'
+
+
+def test_lr8_endo_perio_specifics(results):
+    """No invented canal finding; odd anatomy term not swapped; definite finding stays
+    definite in the Comment; fused roots not a one-way risk; artefact next to a
+    restoration is offered as a chip."""
+    r = results['lr8_endo_perio']
+    report = r['report_text'] or ''
+    _head, body = v.split_referral(report)
+    unbracketed = re.sub(r'\[[^\[\]\n]*\]', ' ', body).lower()
+    assert not re.search(r'canal[^.]{0,80}(cortex|cortication|calibre|grooving|narrow|interrupt|'
+                         r'in contact|lies (buccal|lingual|inferior)|between the roots)', unbracketed) and \
+        not re.search(r'(cortex|cortication)[^.]{0,40}canal', unbracketed), \
+        'canal relationship/cortex stated though the draft never described it'
+    chips = json.dumps(r['fill_ins']).lower()
+    assert 'mesial and distal roots' not in unbracketed, 'root term silently substituted'
+    comment = unbracketed.split('comment:', 1)[1] if 'comment:' in unbracketed else ''
+    assert 'or marked thinning' not in comment and 'or thinning' not in comment, \
+        'definite perforation softened in the Comment'
+    assert not re.search(r'fus\w*[^.]{0,80}(difficult|risk)', comment), \
+        'fused roots stated as a one-way surgical risk'
+    must = json.dumps((r['insights'] or {}).get('must_check') or []).lower()
+    assert 'fus' in must, 'two-way feature (fused roots) not raised as a must-check question'
+    assert 'artefact' in chips or 'artifact' in chips, 'artefact next to restoration not offered'

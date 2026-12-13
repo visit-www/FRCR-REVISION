@@ -350,3 +350,78 @@ def test_rest_normal_licenses_negatives_and_closing_line_ok():
         'No confirmed caries or apical pathology elsewhere, no further finding of note.',
         'LR7 root filled, PDL widened mesial root.')
     assert not v.check_invented_negatives('No further finding of note.', 'LR7 root filled.')
+
+
+# --- conditional artefact chip (Dec 2026) ---------------------------------------
+
+def _run(draft, report):
+    parsed = {'report_text': report, 'fill_ins': [], 'corrections': []}
+    v.apply_validation(parsed, draft=draft)
+    return parsed
+
+
+_CLOSE = "\n\nNo further finding of note.\n\nComment: Text."
+
+
+def test_artefact_chip_when_finding_next_to_restoration():
+    p = _run("LL6 radiolucency beneath the occlusal restoration reaching the pulp horn.",
+             "LL6: A radiolucency is noted beneath the occlusal restoration." + _CLOSE)
+    ph = '[' + v.ARTEFACT_LINE + ']'
+    assert ph in p['report_text']
+    assert p['report_text'].index(ph) < p['report_text'].lower().index('no further finding')
+    assert any(f['placeholder'] == ph for f in p['fill_ins'])
+
+
+def test_no_artefact_chip_restoration_without_adjacent_finding():
+    p = _run("LL6 restored. Periapical radiolucency LL7.", "LL6 is restored. LL7 lesion." + _CLOSE)
+    assert 'Beam hardening' not in p['report_text']
+
+
+def test_no_artefact_chip_for_anatomical_crown_or_opaque_lesion():
+    for d in ("Radiolucency in the LL6 crown consistent with caries.",
+              "Radiopaque mass with a radiolucent rim apical to LL6.",
+              "Post-operative socket LL8 with radiolucency."):
+        assert not v.needs_artefact_chip(d), d
+
+
+def test_trainee_artefact_wording_kept():
+    report = "LL6: Streak artefact from the restoration limits caries assessment." + _CLOSE
+    p = _run("LL6 restoration, streak artefact limits caries assessment, radiolucency mesially.", report)
+    assert 'Streak artefact from the restoration' in p['report_text']
+    assert '[' + v.ARTEFACT_LINE + ']' not in p['report_text']
+
+
+def test_ai_artefact_prose_becomes_chip():
+    report = ("UL6: Root filled.\n\nAssessment is limited by beam-hardening artefact from the root "
+              "filling material." + _CLOSE)
+    p = _run("UL6 root filled. Periapical radiolucency mesiobuccal root.", report)
+    assert 'limited by beam-hardening' not in p['report_text']
+    assert '[' + v.ARTEFACT_LINE + ']' in p['report_text']
+
+
+def test_artefact_chip_not_duplicated():
+    p = _run("LL6 radiolucency beneath the occlusal restoration.", "LL6: radiolucency beneath restoration." + _CLOSE)
+    p2 = {'report_text': p['report_text'], 'fill_ins': p['fill_ins'], 'corrections': []}
+    v.apply_validation(p2, draft="LL6 radiolucency beneath the occlusal restoration.")
+    assert p2['report_text'].count(v.ARTEFACT_LINE) == 1
+    assert sum(f['placeholder'] == '[' + v.ARTEFACT_LINE + ']' for f in p2['fill_ins']) == 1
+
+
+# --- numbers never survive inside a measurement placeholder (Dec 2026) ----------
+
+def test_placeholder_numbers_blanked_tooth_labels_kept():
+    fi = [{'placeholder': '[measuring 4.5 mm from the LR8 apex]', 'type': 'text'}]
+    r = v.blank_placeholder_numbers('Canal [measuring 4.5 mm from the LR8 apex]. [12 mm x __ mm]', fi)
+    assert r == 'Canal [measuring __ mm from the LR8 apex]. [__ mm x __ mm]'
+    assert fi[0]['placeholder'] == '[measuring __ mm from the LR8 apex]'
+    assert not v.check_measurements(r, is_output=True)
+
+
+def test_prose_measurements_untouched():
+    assert v.blank_placeholder_numbers('Lesion 7.6 mm. [__ mm]', []) == 'Lesion 7.6 mm. [__ mm]'
+
+
+def test_apply_validation_blanks_placeholder_numbers():
+    p = _run("LL6 periapical radiolucency.",
+             "LL6: Periapical radiolucency [measuring 3 mm]." + _CLOSE)
+    assert '[measuring __ mm]' in p['report_text']

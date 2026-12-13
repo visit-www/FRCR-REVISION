@@ -425,6 +425,27 @@ def _digit_measure_placeholders(text):
     return out
 
 
+_PH_NUMBER = re.compile(r'(?<![A-Za-z\d.])\d+(?:\.\d+)?(?![\d.])')
+
+
+def blank_placeholder_numbers(report, fill_ins):
+    """A measurement placeholder is for the trainee to measure: any number the
+    AI put inside one becomes '__' (tooth labels such as LR8 are untouched).
+    Fixes the text and the matching chip in place, whichever model wrote it."""
+    for m in reversed(_digit_measure_placeholders(report)):
+        old = m.group(0)
+        teeth = [t.span() for t in re.finditer(_TOOTH_PAT, old, flags=re.IGNORECASE)]
+        new = _PH_NUMBER.sub(
+            lambda n: n.group(0) if any(a <= n.start() < b for a, b in teeth) else '__', old)
+        if new == old:
+            continue
+        report = report[:m.start()] + new + report[m.end():]
+        for fi in fill_ins:
+            if isinstance(fi, dict) and fi.get('placeholder') == old:
+                fi['placeholder'] = new
+    return report
+
+
 def check_measurements(text, is_output=False):
     issues = []
     for m in _DIMS_AXES_RE.finditer(text or ''):
@@ -641,6 +662,63 @@ def _courtesy_below_referral(head, rest):
     return head, '\n' + line + '\n\n' + rest.lstrip('\n')
 
 
+# ---------------------------------------------------------------------------
+# Artefact chip: offered (never asserted) when the draft reports a finding at a
+# high-density object, where beam hardening can mimic or mask it.
+# ---------------------------------------------------------------------------
+
+ARTEFACT_LINE = ("Beam hardening and streak artefacts associated with the dental restorations "
+                 "partially obscure the crowns of the present dentition and may mask/mimic dental "
+                 "caries.")
+_DENSE_OBJECT = re.compile(
+    r'\b(restor\w*|filling|amalgam|composite|crowned|(?:metal|porcelain|pfm|full|ceramic)[- ]crown|'
+    r'post(?![-\w])|obturat\w*|gutta|root[- ]?fill\w*|implant\w*|metal\w*)\b', re.IGNORECASE)
+_NEAR_FINDING = re.compile(
+    r'\b(radiolucen\w*|lucen\w*|caries|carious|defect|gap|void|resorption|widen\w*|'
+    r'fracture\w*|crack\w*|lesion|rarefaction)\b', re.IGNORECASE)
+_ARTEFACT_WORD = re.compile(r'\barte?[fi]act\w*|beam[- ]hardening|streak', re.IGNORECASE)
+_ARTEFACT_HINT = ("A finding lies next to a restoration or other dense object; beam hardening can "
+                  "mimic or hide it. Insert only if artefact limited your assessment, otherwise Remove.")
+
+
+def needs_artefact_chip(draft):
+    """True if one draft sentence names a dense object AND a finding, and the draft
+    itself never mentions artefact (then the trainee's own wording is used)."""
+    if not draft or _ARTEFACT_WORD.search(draft):
+        return False
+    return any(_DENSE_OBJECT.search(s) and _NEAR_FINDING.search(s)
+               for s in split_sentences(draft))
+
+
+def _apply_artefact_chip(report, fill_ins, draft):
+    """Guarantee the artefact line is a chip, never asserted prose (unless the
+    trainee raised artefact themselves)."""
+    if _ARTEFACT_WORD.search(draft or ''):
+        return report
+    ph = '[' + ARTEFACT_LINE + ']'
+    # AI-written artefact prose the draft never mentioned -> replace with the chip.
+    for sent in split_sentences(report):
+        if _ARTEFACT_WORD.search(sent) and sent in report and not _inside_brackets(report, sent):
+            report = report.replace(sent, ph if ph not in report else '', 1)
+    if needs_artefact_chip(draft) and ph not in report:
+        m = re.search(r'^[^\n]*no further finding[^\n]*$', report, re.IGNORECASE | re.MULTILINE) \
+            or re.search(r'^\s*comment\s*:', report, re.IGNORECASE | re.MULTILINE) \
+            or re.search(r'^\[please note', report, re.IGNORECASE | re.MULTILINE)
+        if m:
+            report = report[:m.start()] + ph + '\n\n' + report[m.start():]
+        else:
+            report = report.rstrip() + '\n\n' + ph
+    if ph in report and not any(fi.get('placeholder') == ph for fi in fill_ins):
+        fill_ins.append({'placeholder': ph, 'label': 'Artefact line', 'type': 'options',
+                         'options': [ARTEFACT_LINE], 'hint': _ARTEFACT_HINT})
+    return re.sub(r'\n{3,}', '\n\n', report)
+
+
+def _inside_brackets(text, fragment):
+    i = text.find(fragment)
+    return i >= 0 and text.rfind('[', 0, i) > text.rfind(']', 0, i)
+
+
 def apply_validation(parsed, draft='', clinical_question=''):
     """Run the deterministic net over the draft and the AI output; mutate parsed.
 
@@ -663,6 +741,7 @@ def apply_validation(parsed, draft='', clinical_question=''):
             seen_msgs.add(msg)
             warnings.append(msg)
 
+    report = blank_placeholder_numbers(report, fill_ins)
     out_issues = validate_text(report, clinical_question, is_output=True) if report else []
     draft_issues = validate_text(draft, clinical_question) if draft else []
     out_spans = {(i['class'], i['span']) for i in out_issues}
@@ -722,6 +801,7 @@ def apply_validation(parsed, draft='', clinical_question=''):
                              'the images; otherwise remove it or type what you saw.'),
                 })
             warn(iss['message'])
+        report = _apply_artefact_chip(report, fill_ins, draft)
         report = normalise_label_dashes(report)
 
     parsed['report_text'] = report_head + report if full_report else full_report
