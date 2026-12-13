@@ -191,6 +191,50 @@ Output ONLY the JSON object. No markdown. No explanation."""
 
 # ---- Unified AI Assist (Layers 1+2+3): Corrections + Answer + Insights ----
 
+# Field ownership for the GENERAL (non-CBCT) assist prompts. The trainee reads
+# the answer ("Changes Made") and the Clinical Insights card one under the
+# other, so a fact stated in both is read twice. Each fact has one home.
+# Plain string (not .format()ed) -- spliced into the templates below with
+# doubled braces where needed. Keep it free of { } characters.
+GENERAL_OUTPUT_OWNERSHIP_RULES = """
+OUTPUT OWNERSHIP -- EACH FACT APPEARS ONCE, IN THE ONE FIELD THAT OWNS IT:
+The trainee sees report_text, then the "answer" box, then the insights card. Anything said in one
+place must NOT be said again in another, even reworded.
+- report_text OWNS the findings, impression and recommendations (including guideline-based
+  follow-up intervals). No other field may restate or summarise them.
+- answer OWNS what you changed and why, plus the reply to any direct question. When you finalised
+  or reviewed a report: one short bullet per substantive change ("- Impression lobe corrected to
+  right upper lobe to match Findings."), most important first, at most 5 bullets, under 120 words.
+  SAFETY FIRST: every laterality correction, contradiction resolution, changed diagnosis and added
+  escalation/communication is always listed, first, and is never cut to meet the word or bullet cap
+  (the answer is the only place the trainee sees these after a finalise).
+  Do not list shorthand expansion, capitalisation, headings or rewording. Do not repeat guideline
+  wording that is already in report_text -- name it only ("- Added Fleischner follow-up."). For a
+  knowledge question with no report change, answer in under 200 words.
+- corrections OWN the exact before/after text. "reason" is at most 8 words. When response_type is
+  "full_report", list only substantive corrections (laterality, contradiction, wrong term or
+  anatomy, clinically wrong statement) -- not shorthand expansion, formatting or capitalisation --
+  and "suggested" must be the literal text as it now appears in report_text, never a description.
+  Use type "consistency" only for a genuine contradiction between two statements, not for an
+  incomplete impression.
+- insights OWN only what is NOT already in report_text, answer or corrections. They look forward
+  (what to check, what else it could be, what to learn), never back at what was fixed.
+  * clinical_question_coverage: one sentence, ONLY if the report still fails to answer the clinical
+    question or the findings do not explain the presentation. Otherwise "".
+  * quality_assessment: one sentence on what would STILL stop a consultant signing the corrected
+    report. Never recap errors you already fixed (the answer owns those). If nothing, "".
+  * differentials_to_consider: at most 4 items, each "Diagnosis -- discriminating feature" in
+    under 12 words. Do not list the working diagnosis already given in the impression.
+  * recommendation_check: one sentence, ONLY if a recommendation is still missing, vague, or an
+    urgent/critical finding lacks escalation or communication documentation. Never restate a
+    recommendation that is already in report_text. Otherwise "".
+  * teaching_point: one pearl in at most 2 sentences (under 50 words). It must not repeat a
+    differential, a correction, or a guideline already written into report_text or answer.
+- An empty string is the CORRECT value for an insight that would otherwise repeat another field.
+  Safety content is never dropped by this rule: if a laterality error, contradiction or missing
+  escalation exists, it is stated once -- in answer (and as a correction), not again in insights.
+"""
+
 UNIFIED_ASSIST_SYSTEM_PROMPT = (
     "You are an expert subspecialty consultant radiologist mentoring a trainee at "
     "the PACS workstation. You review their draft report, answer their question, "
@@ -316,7 +360,7 @@ Return a JSON object with EXACTLY this structure:
     {{
       "original": "exact phrase from the report",
       "suggested": "corrected/improved phrase",
-      "reason": "Brief explanation (5-10 words)",
+      "reason": "Brief explanation (max 8 words)",
       "type": "terminology|gender_check|anatomy_check|consistency|phrasing|sidedness"
     }}
   ],
@@ -330,11 +374,11 @@ Return a JSON object with EXACTLY this structure:
     }}
   ],
   "insights": {{
-    "clinical_question_coverage": "Does the report answer the referring clinician's question? If the findings do NOT explain the clinical presentation (e.g. right-sided pain but only left-sided pathology found), flag this discordance. 1-2 sentences.",
-    "quality_assessment": "Would a subspecialist be satisfied? Specifically: (1) Does the impression answer the clinical question FIRST, before incidental findings? (2) Are findings prioritised by clinical significance? (3) Are measurements provided where they would change management? 1-2 sentences.",
-    "differentials_to_consider": ["Differential 1 to consider", "Differential 2"],
-    "recommendation_check": "Are recommendations appropriate? Flag if urgent findings lack escalation language, or if follow-up timings are missing/inappropriate. 1 sentence.",
-    "teaching_point": "A genuinely insightful clinical pearl — see RULES FOR INSIGHTS below. 1-3 sentences."
+    "clinical_question_coverage": "ONLY if the report still fails to answer the clinical question, or the findings do not explain the presentation (e.g. right-sided pain, only left-sided pathology): one sentence. Otherwise empty string.",
+    "quality_assessment": "ONLY what would still stop a subspecialist signing the corrected report (impression not answering the question first, findings not prioritised, a management-changing measurement missing): one sentence. Never recap fixes. Otherwise empty string.",
+    "differentials_to_consider": ["Diagnosis -- discriminating feature (under 12 words, max 4 items)"],
+    "recommendation_check": "ONLY if a recommendation is missing/vague or an urgent finding lacks escalation: one sentence. Never restate a recommendation already in report_text. Otherwise empty string.",
+    "teaching_point": "One pearl specific to this case, max 2 sentences, under 50 words — see RULES FOR INSIGHTS below."
   }}
 }}
 
@@ -387,7 +431,7 @@ RULES FOR ANSWER AND REPORT_TEXT:
 4. If the trainee asks a specific question (e.g. "what am I missing?", "is the laterality correct?", "should I mention X?"), ALSO answer it in the answer field. This applies whether the question comes alone or alongside a "finalize" / "write impression" / "add recommendation" command.
 5. If the trainee ONLY asks for report text with no question (e.g. just "finalize this report"), report_text has the report. answer can be empty UNLESS you made substantive changes (see rule 9).
 6. Write report_text as a consultant would dictate at a workstation. No hedging beyond standard conventions. Plain text only — no markdown, no HTML, no bullet lists. No preamble like "Here is your impression:" — start directly with the report content.
-7. Keep answer under 250 words. report_text has no word limit — write complete sections.
+7. Answer length and format follow OUTPUT OWNERSHIP below (finalise/review: at most 5 short bullets, under 120 words; knowledge question: under 200 words). report_text has no word limit — write complete sections.
 8. Do NOT add unsolicited commentary about report quality in answer — only answer the question asked, or explain substantive changes (rule 9).
 9. EXPLAIN SUBSTANTIVE CHANGES (critical): If you make any substantive change while finalizing —
    resolving a contradiction, adding a missing finding, removing an incorrect statement, changing
@@ -395,9 +439,9 @@ RULES FOR ANSWER AND REPORT_TEXT:
    NEVER put explanations inside report_text. report_text is the clean report only.
    This applies even if the trainee only said "finalize" with no specific question.
    Formatting/grammar/terminology cleanup does NOT need explanation.
-   Example answer: "I resolved a contradiction between your Findings and Impression — your impression
-   described a pathology but the body said 'normal' for that region, so I added the finding to the
-   body. I also moved the recommendation for follow-up from findings to the recommendations section."
+   State each change ONCE, as one short bullet. Example answer:
+   "- Impression/Findings contradiction resolved: added the impression's finding to the Findings.
+   - Follow-up recommendation moved from Findings to the Recommendations section."
 10. REPORT QUALITY BAR:
    - Any diagnosis in the IMPRESSION must be explicitly described in FINDINGS with correct
      anatomical localisation. Do not introduce new findings in the impression.
@@ -458,15 +502,18 @@ RULES FOR INSIGHTS:
    or teaching case relevant here? Would a consultant interpret this differently?
    CRITICAL: Never suggest the trainee ADD findings they didn't describe. Teaching points are
    about understanding, not about modifying the report.
-4. If the report is excellent, say so — do not invent criticisms. But still provide a meaningful
-   teaching point (there is always something worth teaching, even on a perfect report).
-5. If the report is empty or too short for meaningful assessment, say so briefly in each field.
-6. You MUST always populate ALL five insight fields with meaningful text. NEVER leave any field
-   empty or blank — always provide at least one sentence per field.
+4. If the report is excellent, do not invent criticisms — leave the critique fields empty. Still
+   provide a meaningful teaching point (there is always something worth teaching).
+5. If the report is empty or too short for meaningful assessment, say so ONCE in quality_assessment
+   and leave the other critique fields empty.
+6. Fill an insight field ONLY when it adds something not already in report_text, answer or
+   corrections. Empty string is the correct value otherwise (see OUTPUT OWNERSHIP). teaching_point
+   should normally be filled.
 7. recommendation_check: flag if urgent/critical findings (stroke, PE, tension pneumothorax,
    ruptured AAA, ectopic pregnancy) lack appropriate escalation language or verbal communication
    documentation. Flag if follow-up recommendations are missing specific timeframes.
 
+""" + GENERAL_OUTPUT_OWNERSHIP_RULES + """
 FINAL CHECK — BEFORE YOU OUTPUT:
 1. If REPORT STATUS is ALREADY_FINALIZED and the trainee did NOT say "finalize", "rewrite", or "redo":
    → response_type MUST be "advisory", report_text MUST be "", fill_ins MUST be []
@@ -1927,6 +1974,106 @@ _ANSWER_CONCERN_SIGNALS = [
 ]
 
 
+def _has_urgency_kw(kw, text, exact):
+    """Keyword test for escalation detection.
+
+    exact=True (general path): match at a word start, and for 'stat' also at a
+    word end, so 'stat' no longer fires on 'statements'/'status' and 'alert'
+    no longer fires inside another word. Prefix forms ('escalat', 'urgently',
+    'alerted') still match. exact=False keeps the old substring test (CBCT).
+    """
+    if not exact:
+        return kw in text
+    pattern = r'\b' + re.escape(kw) + (r'\b' if kw == 'stat' else '')
+    return re.search(pattern, text) is not None
+
+
+# ---- General-path de-duplication (non-CBCT only) ----
+_DEDUP_STOP = frozenset(
+    'the a an of and or to in on with is are be been this that for as at by from it its '
+    'was were no not if any your you has have which there these those than but into may '
+    'can should would will now also has been being per'.split())
+_SAFETY_CORRECTION_TYPES = ('sidedness', 'consistency', 'gender_check', 'anatomy_check')
+
+
+def _content_tokens(text):
+    return {w for w in re.findall(r'[a-z0-9]+', (text or '').lower())
+            if len(w) > 2 and w not in _DEDUP_STOP}
+
+
+def _split_sentences(text):
+    return [s.strip() for s in re.split(r'(?<=[.!?])\s+', (text or '').strip()) if s.strip()]
+
+
+def _near_duplicate(tokens, seen, threshold=0.6, min_tokens=5):
+    """True when *tokens* is mostly contained in one already-shown sentence."""
+    if len(tokens) < min_tokens:
+        return False
+    for other in seen:
+        if other and len(tokens & other) / min(len(tokens), len(other)) >= threshold:
+            return True
+    return False
+
+
+def _tidy_general_output(parsed):
+    """Enforce 'each fact once' on the general (non-CBCT) assist output.
+
+    The prompt carries the ownership rules; this is the deterministic backstop.
+    - Insight sentences that restate the answer (or another insight) are
+      dropped. The answer is shown directly above the insights card, so the
+      fact stays visible once. teaching_point is checked against the answer
+      only; the critique fields are checked against the answer, the teaching
+      point and each other.
+    - Differentials: de-duplicated case-insensitively, capped at 5.
+    - full_report: non-safety corrections whose 'suggested' text is not in
+      report_text are dropped (descriptions such as 'Expanded normal
+      statements', not locatable edits). Safety types are always kept because
+      _detect_safety_blockers reads them.
+    Mutates and returns *parsed*.
+    """
+    ins = parsed.get('insights')
+    if isinstance(ins, dict):
+        seen = [_content_tokens(s) for s in _split_sentences(parsed.get('answer', ''))]
+        order = ('teaching_point', 'clinical_question_coverage',
+                 'quality_assessment', 'recommendation_check')
+        for key in order:
+            val = ins.get(key)
+            if not isinstance(val, str) or not val.strip():
+                continue
+            kept = []
+            for sent in _split_sentences(val):
+                toks = _content_tokens(sent)
+                if _near_duplicate(toks, seen):
+                    continue
+                kept.append(sent)
+                seen.append(toks)
+            ins[key] = ' '.join(kept)
+
+        # A differential whose diagnosis is already the subject of the teaching
+        # point is read twice; keep the teaching point (UGI + peer review use it).
+        teach_l = (ins.get('teaching_point') or '').lower()
+        diffs, seen_d = [], set()
+        for d in ins.get('differentials_to_consider') or []:
+            d = str(d).strip()
+            k = d.lower()
+            head = re.split(r'\s+(?:--|—|–|-)\s+|\(', k)[0].strip()
+            if not d or k in seen_d:
+                continue
+            if len(head) >= 4 and teach_l and re.search(r'\b' + re.escape(head) + r'\b', teach_l):
+                continue
+            seen_d.add(k)
+            diffs.append(d)
+        ins['differentials_to_consider'] = diffs[:5]
+
+    report = parsed.get('report_text') or ''
+    if parsed.get('response_type') == 'full_report' and report:
+        parsed['corrections'] = [
+            c for c in parsed.get('corrections', [])
+            if c.get('type') in _SAFETY_CORRECTION_TYPES or c.get('suggested', '') in report
+        ]
+    return parsed
+
+
 def _detect_safety_blockers(parsed, original_draft='', is_cbct=False):
     """Post-process parsed AI response to detect hard blockers and soft warnings.
 
@@ -1963,11 +2110,12 @@ def _detect_safety_blockers(parsed, original_draft='', is_cbct=False):
     # If the AI's suggested text introduces urgency words that weren't in
     # the original, the draft was missing critical escalation language.
     escalation_found = False
+    _exact = not is_cbct  # word-boundary matching on the general path only
     for c in parsed.get('corrections', []):
         original = (c.get('original') or '').lower()
         suggested = (c.get('suggested') or '').lower()
         for kw in _URGENCY_ADDITIONS:
-            if kw in suggested and kw not in original:
+            if _has_urgency_kw(kw, suggested, _exact) and not _has_urgency_kw(kw, original, _exact):
                 soft_warnings.append(
                     f"Escalation concern: {c.get('reason', 'Urgent language was added to your draft')}"
                 )
@@ -1982,11 +2130,13 @@ def _detect_safety_blockers(parsed, original_draft='', is_cbct=False):
         finalized = (parsed.get('report_text') or '').lower()
         if finalized:
             for kw in _URGENCY_ADDITIONS:
-                if kw in finalized and kw not in draft_lower:
-                    # Build a meaningful message from the recommendation_check
-                    # insight (which is about the corrected report) or fallback.
-                    rec_insight = (parsed.get('insights', {})
-                                   .get('recommendation_check') or '')
+                if (_has_urgency_kw(kw, finalized, _exact)
+                        and not _has_urgency_kw(kw, draft_lower, _exact)):
+                    # General path: a fixed message. recommendation_check is
+                    # already shown in the insights card, so quoting it here
+                    # printed the same text twice. CBCT keeps the old wording.
+                    rec_insight = '' if _exact else (
+                        parsed.get('insights', {}).get('recommendation_check') or '')
                     msg = rec_insight if rec_insight else (
                         'The AI added urgent escalation language that was '
                         'absent from your original draft'
@@ -2016,7 +2166,14 @@ def _detect_safety_blockers(parsed, original_draft='', is_cbct=False):
             else:
                 end += 1
             excerpt = parsed.get('answer', '')[start:end].strip()
-            soft_warnings.append(f"Interpretation concern: {excerpt}")
+            if _exact:
+                # The pill sits inside the same "Changes Made" box as the
+                # answer, so quoting the answer's sentence printed it twice.
+                soft_warnings.append(
+                    "Interpretation concern: the AI changed or disputed part of "
+                    "your interpretation — read the explanation above before signing.")
+            else:
+                soft_warnings.append(f"Interpretation concern: {excerpt}")
             break  # one interpretation warning is enough
 
     # Deduplicate while preserving order
@@ -2235,6 +2392,8 @@ def unified_ai_assist(report_text, question, clinical_question='', modality='',
         if isinstance(raw_insights, dict):
             raw_insights.setdefault('cognitive_traps', '')
 
+    if not effective_cbct:
+        _tidy_general_output(parsed)
     _detect_safety_blockers(parsed, original_draft=report_text, is_cbct=effective_cbct)
 
     if _truncated:
@@ -2384,7 +2543,7 @@ Return a JSON object with EXACTLY this structure:
     {{
       "original": "exact phrase from the report",
       "suggested": "corrected/improved phrase",
-      "reason": "Brief explanation (5-10 words)",
+      "reason": "Brief explanation (max 8 words)",
       "type": "terminology|gender_check|anatomy_check|consistency|phrasing|sidedness|structure"
     }}
   ],
@@ -2398,19 +2557,11 @@ Return a JSON object with EXACTLY this structure:
     }}
   ],
   "insights": {{
-    "clinical_question_coverage": "Does the report answer the referrer's actual question? Flag discordance between clinical indication and findings. 1-2 sentences.",
-    "quality_assessment": "Would you sign this report as supervising consultant? What would a subspecialist change? 1-2 sentences.",
-    "differentials_to_consider": ["Differential 1", "Differential 2"],
-    "recommendation_check": "Are recommendations specific, actionable, and guideline-appropriate? Flag if urgent/critical findings (stroke, PE, tension pneumothorax, ruptured AAA, ectopic pregnancy) lack escalation language or verbal communication documentation. 1 sentence.",
-    "teaching_point": "The single most valuable thing you would teach this trainee about THIS case at the workstation right now. Must be specific to these findings. Consider: alternative interpretations of the findings, classic pitfalls, how a subspecialist consultant might interpret this differently. 1-3 sentences.",
-    "cognitive_traps": "Any satisfaction of search, anchoring, or premature closure risks specific to this case. Empty string if none. 1-2 sentences.",
-    "verifiable_claims": [
-      {{
-        "claim": "A specific factual assertion from your answer or teaching_point that includes a number, percentage, threshold, or named classification criterion",
-        "type": "prevalence|measurement|threshold|classification|guideline",
-        "search_terms": "PubMed-optimised search terms to verify this claim"
-      }}
-    ]
+    "clinical_question_coverage": "ONLY if the corrected report still fails to answer the referrer's question, or indication and findings are discordant: one sentence. Otherwise empty string.",
+    "quality_assessment": "ONLY what would still stop you signing the CORRECTED report as supervising consultant: one sentence. Never recap errors already fixed. Otherwise empty string.",
+    "differentials_to_consider": ["Diagnosis -- discriminating feature (under 12 words, max 4 items)"],
+    "recommendation_check": "ONLY if a recommendation is still missing/vague, or an urgent/critical finding (stroke, PE, tension pneumothorax, ruptured AAA, ectopic pregnancy) lacks escalation language or verbal communication documentation: one sentence. Never restate a recommendation already in report_text. Otherwise empty string.",
+    "teaching_point": "The single most valuable pearl about THIS case: an alternative interpretation, a classic pitfall or satisfaction-of-search risk, or how a subspecialist would read it differently. Max 2 sentences, under 50 words."
   }}
 }}
 
@@ -2433,10 +2584,10 @@ RULES FOR CORRECTIONS:
 RULES FOR ANSWER AND REPORT_TEXT:
 1. "answer" is advisory/explanatory ONLY. "report_text" is PACS-ready text ONLY — zero explanations.
 2. Produce report_text when response_type is "full_report" (see RESPONSE_TYPE rules above).
-3. If you made substantive changes while finalizing (resolved contradiction, changed laterality, added/removed section), explain them in "answer" — never silently alter the report.
+3. If you made substantive changes while finalizing (resolved contradiction, changed laterality, added/removed section), explain them in "answer" as one short bullet each — never silently alter the report.
 4. If the trainee asks a specific question alongside a finalize/review command (e.g. "Finalize and what Bosniak category is this?"), answer it in "answer" AND finalize in "report_text".
 5. Write report_text as a consultant would dictate. Plain text, no markdown/HTML.
-6. Keep answer under 250 words.
+6. Answer length and format follow OUTPUT OWNERSHIP below.
 
 RULES FOR FILL_INS:
 1. Only when response_type is "full_report" AND report_text has placeholders.
@@ -2447,11 +2598,11 @@ RULES FOR INSIGHTS:
 1. Specific and actionable, not generic platitudes.
 2. differentials_to_consider: diagnoses that could ALSO explain these findings. Educational only.
 3. teaching_point: genuinely insightful, specific to THIS case. Think "what would I teach at the workstation right now?"
-4. cognitive_traps: specific to this case's findings, NOT generic advice.
-5. CRITICAL: Never suggest the trainee ADD findings they didn't describe.
-6. If the report is excellent, say so — do not invent criticisms. But still provide a meaningful teaching point.
-7. You MUST populate ALL insight fields with meaningful text.
+4. CRITICAL: Never suggest the trainee ADD findings they didn't describe.
+5. If the report is excellent, do not invent criticisms — leave the critique fields empty. Still provide a meaningful teaching point.
+6. Fill an insight field ONLY when it adds something not already in report_text, answer or corrections. Empty string is the correct value otherwise.
 
+""" + GENERAL_OUTPUT_OWNERSHIP_RULES + """
 FINAL CHECK — BEFORE YOU OUTPUT:
 1. If REPORT STATUS is ALREADY_FINALIZED and trainee did NOT say "finalize"/"rewrite"/"redo":
    → response_type MUST be "advisory", report_text MUST be "", fill_ins MUST be []

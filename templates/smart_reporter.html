@@ -4075,9 +4075,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Accumulate insights (new non-empty values enhance existing ones)
             const newIns = data.insights || {};
-            // A new CBCT report replaces the review entirely (lean schema has no
-            // coverage/quality paragraphs to accumulate into).
-            const oldIns = (ctx.isCbct && data.response_type === 'full_report') ? {} : state.aiAssistInsights;
+            // A new report replaces the review entirely. Insights describe one
+            // report: an intentionally empty field must not fall back to the
+            // previous report's text, and differentials must not keep growing
+            // across regenerations. Advisory follow-ups still accumulate.
+            const oldIns = (data.response_type === 'full_report') ? {} : state.aiAssistInsights;
             state.aiAssistInsights = {
                 clinical_question_coverage: (newIns.clinical_question_coverage || '').trim() || (oldIns.clinical_question_coverage || ''),
                 quality_assessment: (newIns.quality_assessment || '').trim() || (oldIns.quality_assessment || ''),
