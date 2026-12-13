@@ -34,7 +34,7 @@ STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
 # Launch prices active until POST_LAUNCH_DATE, then auto-switch.
 # To override: set PRICING_PHASE=post_launch env var.
 # ---------------------------------------------------------------------------
-POST_LAUNCH_DATE = datetime(2026, 7, 17)  # 17 July 2026
+POST_LAUNCH_DATE = datetime(2027, 1, 8)  # 8 January 2027 (moved from 17 July 2026 on 13 Dec 2026)
 
 LOOKUP_KEYS = {
     'launch': {
