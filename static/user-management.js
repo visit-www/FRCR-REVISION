@@ -938,7 +938,26 @@ class UserManagement {
         }
     }
 
+    // Busy state while the (slow) confirmed delete runs; restored in finally.
+    _setDeleting(userId, on) {
+        const btns = [document.getElementById('confirmDeleteBtn'),
+            ...document.querySelectorAll(`button[onclick^="userMgmt.deleteUserFromTable(${userId})"]`)];
+        btns.filter(Boolean).forEach(b => {
+            if (on) {
+                b.dataset.origHtml = b.innerHTML;
+                b.disabled = true;
+                b.innerHTML = '<i class="fas fa-spinner fa-spin"></i>' +
+                    (b.id === 'confirmDeleteBtn' ? ' Deleting user… this can take up to a minute' : '');
+            } else if (b.dataset.origHtml !== undefined) {
+                b.disabled = false;
+                b.innerHTML = b.dataset.origHtml;
+                delete b.dataset.origHtml;
+            }
+        });
+    }
+
     async deleteUser(userId, confirmed = false) {
+        if (confirmed) this._setDeleting(userId, true);
         try {
             const url = confirmed 
                 ? `/api/admin/users/${userId}?confirmed=true` 
@@ -1006,6 +1025,8 @@ class UserManagement {
         } catch (error) {
             console.error('Error deleting user:', error);
             this.showError(`Failed to delete user: ${error.message}`);
+        } finally {
+            if (confirmed) this._setDeleting(userId, false);
         }
     }
     

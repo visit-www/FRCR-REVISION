@@ -386,6 +386,18 @@ def _sweep_user_foreign_keys(user_id):
         if table == 'user' or delete_rule in ('CASCADE', 'SET NULL'):
             continue  # self-references handled by ORM; DB already resolves these
         key = f'{table}.{column}'
+        # Cheap read first: most tables hold no rows for this user, and a
+        # write (even one matching 0 rows) can wait on locks — one UPDATE on
+        # radiology_template took 33 s in prod (Dec 2026). Skip when empty.
+        try:
+            with db.session.begin_nested():
+                hit = db.session.execute(
+                    text(f'SELECT 1 FROM {q(table)} WHERE {q(column)} = :uid LIMIT 1'),
+                    {'uid': user_id}).first()
+        except Exception:  # noqa: BLE001 — fall through to the write
+            hit = True
+        if not hit:
+            continue
         if is_nullable == 'YES':
             sql = f'UPDATE {q(table)} SET {q(column)} = NULL WHERE {q(column)} = :uid'
             verb = 'nulled'
