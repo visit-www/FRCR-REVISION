@@ -3674,24 +3674,27 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // Check safety blockers before copy/apply — returns true if action should be cancelled
-    function _checkSafetyBlockers() {
-        // Hard blockers: show red overlay, completely blocked
+    function _checkSafetyBlockers(retry) {
+        // Hard blockers: red overlay; one click confirms every safety fix and
+        // re-runs the action that was blocked (retry).
         if (state.hardBlockers && state.hardBlockers.length) {
-            _showHardBlockOverlay();
+            _showHardBlockOverlay(retry);
             return true;
         }
-        // Soft warnings: warn but allow override
-        if (state.softWarnings && state.softWarnings.length) {
+        // Soft warnings stay visible as pills; ask once per report, not on every copy.
+        if (state.softWarnings && state.softWarnings.length && !state._softAcked) {
             var msg = 'Review recommended:\n\n';
             state.softWarnings.forEach(function(w, i) { msg += '  ' + (i + 1) + '. ' + w + '\n'; });
             msg += '\nProceed anyway?';
-            return !confirm(msg);
+            if (!confirm(msg)) return true;
+            state._softAcked = true;
         }
         return false;
     }
 
     // Red blocking overlay — matches the hard-gate pill style
-    function _showHardBlockOverlay() {
+    function _showHardBlockOverlay(retry) {
+        window._hardBlockRetry = (typeof retry === 'function') ? retry : null;
         // Remove any existing overlay
         var existing = document.getElementById('hardBlockOverlay');
         if (existing) existing.remove();
@@ -3711,11 +3714,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 '<div style="padding:16px;font-size:0.85rem;color:#333;">' +
                     items +
                     '<div style="margin-top:12px;padding:8px 10px;background:#fff5f5;border:1px solid #f5c6cb;border-radius:6px;font-size:0.78rem;color:#6c757d;">' +
-                        '<i class="fas fa-lock me-1"></i>Resolve the flagged corrections in the Changes Made section, then try again.' +
+                        '<i class="fas fa-lock me-1"></i>These safety fixes are already applied in the PACS report. Check them there, then confirm.' +
                     '</div>' +
                 '</div>' +
                 '<div style="padding:10px 16px 14px;text-align:right;border-top:1px solid #eee;">' +
-                    '<button onclick="document.getElementById(\'hardBlockOverlay\').remove();" class="btn btn-sm px-3 py-1" style="background:#dc3545;color:#fff;border-radius:20px;font-weight:600;font-size:0.82rem;">Understood</button>' +
+                    '<button onclick="document.getElementById(\'hardBlockOverlay\').remove();" class="btn btn-sm btn-outline-secondary px-3 py-1 me-2" style="border-radius:20px;font-size:0.82rem;">Review first</button>' +
+                    '<button onclick="confirmAllSafetyFixes(true)" class="btn btn-sm px-3 py-1" style="background:#dc3545;color:#fff;border-radius:20px;font-weight:600;font-size:0.82rem;"><i class="fas fa-check me-1"></i>Confirm all' + (window._hardBlockRetry ? ' &amp; continue' : '') + '</button>' +
                 '</div>' +
             '</div>';
         overlay.addEventListener('click', function(e) { if (e.target === overlay) overlay.remove(); });
@@ -3741,7 +3745,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.copyFinalReport = function() {
         if (_checkPendingFillIns()) return;
-        if (_checkSafetyBlockers()) return;
+        if (_checkSafetyBlockers(window.copyFinalReport)) return;
         _checkOutputPII();
         const output = document.getElementById('editorOutput');
         const text = output ? output.value : getCurrentReportText();
@@ -3775,7 +3779,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.prominentCopyToPACS = function() {
         if (_checkPendingFillIns()) return;
-        if (_checkSafetyBlockers()) return;
+        if (_checkSafetyBlockers(window.prominentCopyToPACS)) return;
         _checkOutputPII();
         const output = document.getElementById('editorOutput');
         const text = output ? output.value : getCurrentReportText();
@@ -4098,6 +4102,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Safety blockers (replace on each response — not accumulated)
             state.hardBlockers = data.hard_blockers || [];
             state.softWarnings = data.soft_warnings || [];
+            state._softAcked = false;
             if (data.response_type === 'full_report') { state.secondReadFlags = []; state._secondReadRaw = []; }
 
             // RadInsight Peer Review data (if present)
@@ -5120,16 +5125,21 @@ document.addEventListener('DOMContentLoaded', function() {
         // Hide answer and report sections but keep insights
         document.getElementById('aiAssistResponse').classList.add('d-none');
         showToast('Finalized report inserted into PACS box.', 'success');
-        // Auto-accept corrections (already applied in finalized text) — textarea stays editable
+        // Auto-accept routine corrections (already applied in the finalized text).
+        // Safety fixes (laterality, impression contradiction) are applied too but
+        // stay pending: red pill + inline diff until the user confirms (one click).
         var _corrCount = 0;
         (state.aiAssistCorrections || []).forEach(function(c) {
-            if (c.status === 'pending') { c.status = 'accepted'; _corrCount++; }
+            if (c.status === 'pending' && c.type !== 'sidedness' && c.type !== 'consistency') {
+                c.status = 'accepted'; _corrCount++;
+            }
         });
         // Show fill-in chips panel (textarea remains visible and editable)
         renderFillIns();
         // Render inline diff overlay for pending fill-ins (corrections already accepted above)
         // This ensures fill-ins show inline in PACS for both first finalization and regeneration
-        var _hasPendingFillIns = (state.aiAssistFillIns || []).some(function(fi) { return fi.status === 'pending'; });
+        var _hasPendingFillIns = (state.aiAssistFillIns || []).some(function(fi) { return fi.status === 'pending'; })
+            || (state.aiAssistCorrections || []).some(function(c) { return c.status === 'pending'; });
         if (_hasPendingFillIns) {
             _renderPacsDiffView(state.aiAssistCorrections, 'finalize');
         }
@@ -5602,9 +5612,15 @@ document.addEventListener('DOMContentLoaded', function() {
         var hardBanner = document.getElementById('aiHardBlockersBanner');
         var hardList = document.getElementById('hardBlockersList');
         if (state.hardBlockers && state.hardBlockers.length) {
-            hardList.innerHTML = state.hardBlockers.map(function(b) {
-                return '<span class="badge rounded-pill d-inline-flex align-items-center gap-1 py-1 px-2" style="background:#dc3545;color:#fff;font-size:0.75rem;font-weight:600;white-space:normal;text-align:left;"><i class="fas fa-ban" style="font-size:0.65rem;"></i>' + b.replace(/</g, '&lt;') + '</span>';
-            }).join('');
+            var idxs = state.hardBlockerIdx || [];
+            hardList.innerHTML = state.hardBlockers.map(function(b, k) {
+                var ci = idxs[k];
+                var btns = (ci === undefined) ? '' :
+                    '<button type="button" class="btn btn-light btn-sm py-0 px-2 ms-1" style="font-size:0.7rem;border-radius:12px;" onclick="confirmSafetyFix(' + ci + ')" title="The fix is correct: keep it"><i class="fas fa-check me-1" style="color:#198754;"></i>Confirm</button>' +
+                    '<button type="button" class="btn btn-light btn-sm py-0 px-2" style="font-size:0.7rem;border-radius:12px;" onclick="undoSafetyFix(' + ci + ')" title="Put the original wording back"><i class="fas fa-undo"></i></button>';
+                return '<span class="badge rounded-pill d-inline-flex align-items-center gap-1 py-1 px-2" style="background:#dc3545;color:#fff;font-size:0.75rem;font-weight:600;white-space:normal;text-align:left;"><i class="fas fa-ban" style="font-size:0.65rem;"></i>' + b.replace(/</g, '&lt;') + btns + '</span>';
+            }).join('') + (state.hardBlockers.length > 1
+                ? '<button type="button" class="btn btn-sm py-0 px-2" style="font-size:0.72rem;border-radius:12px;background:#dc3545;color:#fff;" onclick="confirmAllSafetyFixes(false)"><i class="fas fa-check-double me-1"></i>Confirm all</button>' : '');
             hardBanner.classList.remove('d-none');
         } else {
             hardBanner.classList.add('d-none');
@@ -5618,8 +5634,9 @@ document.addEventListener('DOMContentLoaded', function() {
             ? '<button type="button" class="btn btn-sm btn-brand-primary py-0 px-2" style="font-size:0.75rem;" onclick="fixSecondReadFlags(this)" title="Claude turns each second-read point into a choice in your report; you still decide"><i class="fas fa-magic me-1"></i>Fix with AI</button>'
             : '';
         if (allSoft.length) {
-            softList.innerHTML = fixBtn + allSoft.map(function(w) {
-                return '<span class="badge rounded-pill d-inline-flex align-items-center gap-1 py-1 px-2" style="background:#fff3cd;color:#664d03;font-size:0.75rem;font-weight:600;border:1px solid #ffc107;white-space:normal;text-align:left;"><i class="fas fa-exclamation-circle" style="font-size:0.65rem;"></i>' + w.replace(/</g, '&lt;') + '</span>';
+            softList.innerHTML = fixBtn + allSoft.map(function(w, k) {
+                return '<span class="badge rounded-pill d-inline-flex align-items-center gap-1 py-1 px-2" style="background:#fff3cd;color:#664d03;font-size:0.75rem;font-weight:600;border:1px solid #ffc107;white-space:normal;text-align:left;"><i class="fas fa-exclamation-circle" style="font-size:0.65rem;"></i>' + w.replace(/</g, '&lt;') +
+                    '<button type="button" class="btn btn-sm p-0 ms-1" style="font-size:0.75rem;line-height:1;color:#664d03;" onclick="dismissSoftWarning(' + k + ')" title="Dismiss">&times;</button></span>';
             }).join('');
             softBanner.classList.remove('d-none');
         } else {
@@ -5627,6 +5644,35 @@ document.addEventListener('DOMContentLoaded', function() {
             softList.innerHTML = '';
         }
     }
+
+    // One-click safety actions (pills + block overlay). Finalize already applied
+    // the fix in PACS: Confirm keeps it, Undo restores the original wording.
+    window.confirmSafetyFix = function(i) {
+        var c = (state.aiAssistCorrections || [])[i];
+        if (!c || c.status !== 'pending') return;
+        if (_pacsDiffSource === 'finalize') { diffAcceptItem(i); } else { acceptCorrection(i); }
+        _refreshSafetyBlockers();
+    };
+    window.undoSafetyFix = function(i) {
+        var c = (state.aiAssistCorrections || [])[i];
+        if (!c || c.status !== 'pending') return;
+        if (_pacsDiffSource === 'finalize') { diffRejectItem(i); } else { rejectCorrection(i); }
+        _refreshSafetyBlockers();
+    };
+    window.confirmAllSafetyFixes = function(fromOverlay) {
+        (state.hardBlockerIdx || []).slice().forEach(function(i) { confirmSafetyFix(i); });
+        var ov = document.getElementById('hardBlockOverlay');
+        if (ov) ov.remove();
+        var retry = fromOverlay ? window._hardBlockRetry : null;
+        window._hardBlockRetry = null;
+        if (retry && !(state.hardBlockers || []).length) retry();
+    };
+    window.dismissSoftWarning = function(k) {
+        var nSoft = (state.softWarnings || []).length;
+        if (k < nSoft) { state.softWarnings.splice(k, 1); }
+        else if (state.secondReadFlags) { state.secondReadFlags.splice(k - nSoft, 1); }
+        _renderSafetyPills();
+    };
 
     window.toggleInsightsPanel = function() {
         var section = document.getElementById('aiAssistInsightsSection');
@@ -5749,11 +5795,13 @@ document.addEventListener('DOMContentLoaded', function() {
     function _refreshSafetyBlockers() {
         var safetyTypes = { sidedness: true, consistency: true };
         var remaining = [];
+        var remainingIdx = [];
         var anyPending = false;
-        (state.aiAssistCorrections || []).forEach(function(c) {
+        (state.aiAssistCorrections || []).forEach(function(c, i) {
             if (c.status === 'pending') {
                 anyPending = true;
                 if (safetyTypes[c.type]) {
+                    remainingIdx.push(i);
                     if (c.type === 'sidedness') {
                         remaining.push('Laterality issue: ' + (c.reason || 'side mismatch detected'));
                     } else if (c.type === 'consistency') {
@@ -5765,12 +5813,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Hard blockers: only while safety-critical corrections remain pending
         state.hardBlockers = remaining;
-
-        // Soft warnings: clear once no safety-critical corrections remain pending
-        if (remaining.length === 0 && state.softWarnings && state.softWarnings.length) {
-            state.softWarnings = [];
-        }
-
+        state.hardBlockerIdx = remainingIdx;
+        // Soft warnings stay visible until the next report or until dismissed (x).
         _renderSafetyPills();
     }
 
@@ -5945,7 +5989,24 @@ document.addEventListener('DOMContentLoaded', function() {
                 popup.appendChild(label);
             }
 
-            // Edit/fill button
+            // Options: one click inserts straight into the report
+            if (fi.type === 'options' && fi.options) {
+                fi.options.forEach(function(opt) {
+                    var optBtn = document.createElement('button');
+                    optBtn.textContent = opt;
+                    optBtn.title = 'Insert';
+                    optBtn.style.cssText = 'font-size: 0.7rem; color: var(--brand-neutral); border: 1px solid var(--brand-neutral); border-radius: 10px; padding: 0 6px; background: #fff;';
+                    optBtn.onclick = function(e) {
+                        e.stopPropagation();
+                        popup.remove();
+                        applyFillIn(idx, opt);
+                        _rerenderPacsDiff();
+                    };
+                    popup.appendChild(optBtn);
+                });
+            }
+
+            // Edit/fill button (type your own value)
             var fillBtn = document.createElement('button');
             fillBtn.innerHTML = '<i class="fas fa-pen" style="color: #e96304;"></i>';
             fillBtn.title = 'Fill in value';
@@ -6369,7 +6430,7 @@ document.addEventListener('DOMContentLoaded', function() {
     window.applyPacsToDraft = function() {
         var output = document.getElementById('editorOutput');
         if (!output || !output.value.trim()) return;
-        if (_checkSafetyBlockers()) return;
+        if (_checkSafetyBlockers(window.applyPacsToDraft)) return;
         if (!confirm('Replace your working draft with the PACS report? This cannot be undone.')) return;
         var input = document.getElementById('editorInput');
         input.value = output.value;
@@ -6564,14 +6625,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (fi.type === 'options' && fi.options) {
                     html += '<div class="d-flex flex-wrap gap-1 mt-2">';
                     fi.options.forEach(function(opt) {
-                        html += '<button class="btn btn-sm py-0 px-2 fill-in-chip" onclick="prefillFillIn(' + i + ', this.dataset.value)" data-value="' + escapeHtml(opt) + '" style="font-size: 0.75rem; border: 1px solid var(--brand-neutral); color: var(--brand-neutral); background: #fff; border-radius: 20px;">';
+                        html += '<button class="btn btn-sm py-0 px-2 fill-in-chip" onclick="applyFillIn(' + i + ', this.dataset.value)" title="Insert into the report" data-value="' + escapeHtml(opt) + '" style="font-size: 0.75rem; border: 1px solid var(--brand-neutral); color: var(--brand-neutral); background: #fff; border-radius: 20px;">';
                         html += escapeHtml(opt);
                         html += '</button>';
                     });
                     html += '</div>';
                 }
                 // Editable input for both types (options get chip prefill, free_text types directly)
-                var placeholder = (fi.type === 'options') ? 'Click a chip or type custom value...' : 'Enter value...';
+                var placeholder = (fi.type === 'options') ? 'Click an option to insert, or type your own...' : 'Enter value...';
                 html += '<div class="input-group input-group-sm mt-2">';
                 html += '<input type="text" class="form-control" id="fillInInput_' + i + '" placeholder="' + placeholder + '" style="font-size: 0.8rem; border-radius: 20px 0 0 20px;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();applyFillInFromInput(' + i + ')}">';
                 html += '<button class="btn btn-sm btn-brand-neutral" onclick="applyFillInFromInput(' + i + ')" style="font-size: 0.75rem; border-radius: 0 20px 20px 0;"><i class="fas fa-arrow-right me-1"></i>Insert</button>';
