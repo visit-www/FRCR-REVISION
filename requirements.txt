@@ -28,6 +28,6 @@ Pillow>=10.0.0
 sentry-sdk[flask]>=2.0.0
 pyotp>=2.9.0
 qrcode>=7.4.0
-stripe>=8.0.0
+stripe==15.0.0  # pinned: 16+ moves to API 2026-11-18.endive (breaking: billing_cycle_anchor must be an object). Webhook endpoint is on 2026-03-25.dahlia.
 spacy>=3.7.0
 https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
