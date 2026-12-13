@@ -61,6 +61,29 @@ CHECKOUT_CARD_NOTE = (
 )
 CHECKOUT_CUSTOM_TEXT = {'submit': {'message': CHECKOUT_CARD_NOTE}}
 
+# India: every live price carries an INR currency_option (Dec 2026) so UPI is
+# offered; Adaptive Pricing alone keeps the charge in GBP and UPI never shows.
+# Vercel sets x-vercel-ip-country on every request.
+CHECKOUT_INR_NOTE = (
+    'UPI is available below. Paying by card instead? Cards issued in India '
+    'often need international online transactions turned on in your banking '
+    'app first (this is a UK merchant).'
+)
+
+
+def _create_checkout_session(**params):
+    """Create a Checkout Session, charging India visitors in INR (UPI eligible).
+
+    Falls back to the price's default currency (GBP) if Stripe refuses INR,
+    e.g. a customer already billed in GBP cannot switch currency."""
+    if (request.headers.get('x-vercel-ip-country') or '').upper() == 'IN':
+        try:
+            return stripe.checkout.Session.create(
+                currency='inr', **{**params, 'custom_text': {'submit': {'message': CHECKOUT_INR_NOTE}}})
+        except stripe.error.InvalidRequestError as e:
+            logger.warning(f"INR checkout refused, falling back to GBP: {e}")
+    return stripe.checkout.Session.create(**params)
+
 # Cache resolved price IDs (lookup_key → price_id) so we don't call Stripe on every request
 _resolved_prices = {}
 
@@ -241,7 +264,7 @@ def create_checkout_session():
         return jsonify({'error': 'Could not create payment profile'}), 500
 
     try:
-        session = stripe.checkout.Session.create(
+        session = _create_checkout_session(
             customer=customer_id,
             mode='subscription',
             line_items=[{'price': price_id, 'quantity': 1}],
@@ -282,7 +305,7 @@ def buy_credits():
         return jsonify({'error': 'Could not create payment profile'}), 500
 
     try:
-        session = stripe.checkout.Session.create(
+        session = _create_checkout_session(
             customer=customer_id,
             mode='payment',  # One-time payment, not subscription
             line_items=[{'price': price_id, 'quantity': 1}],
