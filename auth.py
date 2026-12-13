@@ -336,6 +336,70 @@ def generate_approval_code():
     return ''.join(secrets.choice(alphabet) for _ in range(8))
 
 
+# ---------------------------------------------------------------------------
+# Signup bot protection (Dec 2026: ~75 bot signups with random names, spam
+# links in the name field and throwaway domains). Layers: signed form token
+# (scripts that POST directly never get one; submits < 3s after page load are
+# rejected), hidden honeypot field, name sanity check, disposable domains.
+# ---------------------------------------------------------------------------
+import re as _re
+import time as _time
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+
+_REGISTER_TOKEN_SALT = 'register-form-v1'
+_REGISTER_MIN_SECONDS = 3
+_REGISTER_MAX_AGE = 6 * 3600
+
+_DISPOSABLE_EMAIL_DOMAINS = {
+    # seen in our own signups
+    'immenseignite.info', 'jxpomup.com', 'merepost.com',
+    # common throwaway providers
+    'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'sharklasers.com',
+    'grr.la', '10minutemail.com', 'temp-mail.org', 'tempmail.com', 'tempmail.plus',
+    'tmpmail.org', 'yopmail.com', 'trashmail.com', 'getnada.com', 'dispostable.com',
+    'maildrop.cc', 'throwawaymail.com', 'fakeinbox.com', 'mohmal.com',
+    'emailondeck.com', 'mailnesia.com', 'mintemail.com', 'spamgourmet.com',
+    'burnermail.io', 'moakt.com', 'mail.tm', 'tempail.com', 'emailfake.com',
+}
+
+_BAD_NAME_RE = _re.compile(
+    r'(https?:|://|www\.|\.(com|net|org|cc|ru|xyz|info|io|top)\b|[@*<>{}\[\]|\\#$%^=+~`/]|\d{3,})',
+    _re.IGNORECASE)
+
+
+def _register_serializer():
+    return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=_REGISTER_TOKEN_SALT)
+
+
+def make_register_token():
+    """Signed token embedding the time the signup form was rendered."""
+    return _register_serializer().dumps(_time.time())
+
+
+def _signup_bot_reason(data, email, full_name):
+    """Return a short reason string if this signup looks automated, else None."""
+    if (data.get('website') or '').strip():
+        return 'honeypot'
+    token = data.get('form_token') or ''
+    if not token:
+        return 'no_token'
+    try:
+        issued = float(_register_serializer().loads(token, max_age=_REGISTER_MAX_AGE))
+    except SignatureExpired:
+        return 'token_expired'
+    except (BadSignature, ValueError, TypeError):
+        return 'bad_token'
+    if _time.time() - issued < _REGISTER_MIN_SECONDS:
+        return 'too_fast'
+    domain = email.rsplit('@', 1)[-1] if '@' in email else ''
+    if domain in _DISPOSABLE_EMAIL_DOMAINS:
+        return 'disposable_domain'
+    if len(full_name) < 2 or len(full_name) > 80 or _BAD_NAME_RE.search(full_name) \
+            or not _re.search(r'[^\W\d_]', full_name):
+        return 'bad_name'
+    return None
+
+
 @auth_bp.route('/register', methods=['GET', 'POST'])
 def register():
     """User registration — rate limited to 5/hour per IP"""
@@ -365,7 +429,18 @@ def register():
             
             if len(password) < 8:
                 return jsonify({'error': 'Password must be at least 8 characters'}), 400
-            
+
+            bot_reason = _signup_bot_reason(data, email, full_name)
+            if bot_reason:
+                logger.warning(f"Signup blocked ({bot_reason}) ip={ip} email_domain={email.rsplit('@', 1)[-1]}")
+                if bot_reason in ('token_expired', 'too_fast', 'no_token', 'bad_token'):
+                    return jsonify({'error': 'Your sign-up form expired. Please refresh the page and try again.'}), 400
+                if bot_reason == 'disposable_domain':
+                    return jsonify({'error': 'Please use a permanent email address (temporary email services are not accepted).'}), 400
+                if bot_reason == 'bad_name':
+                    return jsonify({'error': 'Please enter your real name using letters only.'}), 400
+                return jsonify({'error': 'Registration failed. Please try again.'}), 400
+
             # Check if user exists
             existing_user = User.query.filter_by(email=email).first()
             if existing_user:
@@ -408,13 +483,8 @@ def register():
                 return jsonify({'error': 'Registration failed. Password was not saved correctly.'}), 500
             
             user = verified_user
-
-            # Create Stripe customer (non-fatal — created lazily at checkout if this fails)
-            try:
-                from stripe_routes import _ensure_stripe_customer
-                _ensure_stripe_customer(user)
-            except Exception as stripe_err:
-                logger.warning(f"Stripe customer creation failed for user {user.id}: {stripe_err}")
+            # Stripe customer is created lazily at checkout (_ensure_stripe_customer),
+            # not at signup — keeps bot/abandoned accounts out of Stripe.
 
             # Login user after successful save (don't persist session - require explicit login next time)
             from flask import session as flask_session
@@ -432,7 +502,7 @@ def register():
                 error_msg = f'Registration failed: {str(e)}'
             return jsonify({'error': error_msg}), 500
     
-    return render_template('register.html')
+    return render_template('register.html', register_token=make_register_token())
 
 
 @auth_bp.route('/login', methods=['GET', 'POST'])
@@ -1055,13 +1125,7 @@ def google_callback():
             user.last_login = datetime.utcnow()
             db.session.add(user)
             db.session.commit()
-
-            # Create Stripe customer (non-fatal — created lazily at checkout if this fails)
-            try:
-                from stripe_routes import _ensure_stripe_customer
-                _ensure_stripe_customer(user)
-            except Exception as stripe_err:
-                logger.warning(f"Stripe customer creation failed for Google user {user.id}: {stripe_err}")
+            # Stripe customer is created lazily at checkout, not at signup.
 
         # Check soft-deleted account
         if user.is_deleted:

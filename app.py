@@ -2632,7 +2632,14 @@ def seo_helpers():
     """Provide SEO helper functions to all templates."""
     def canonical_url():
         return request.url.split('?')[0]  # Strip query params
-    return {'canonical_url': canonical_url}
+    # Launch-price end date for "£14/month from <date>" labels (single source:
+    # stripe_routes.POST_LAUNCH_DATE, which also decides what Checkout charges).
+    try:
+        from stripe_routes import POST_LAUNCH_DATE as _pld
+        launch_end_label = f"{_pld.day} {_pld.strftime('%b %Y')}"
+    except Exception:
+        launch_end_label = 'launch'
+    return {'canonical_url': canonical_url, 'launch_end_label': launch_end_label}
 
 
 # ============================================================================
