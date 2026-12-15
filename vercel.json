@@ -50,6 +50,14 @@
       "destination": "/static/pdf-helper/index.html"
     },
     {
+      "source": "/apps",
+      "destination": "/static/apps/index.html"
+    },
+    {
+      "source": "/apps/",
+      "destination": "/static/apps/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/api/index.py"
     }

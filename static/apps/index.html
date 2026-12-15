@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<!-- Self-contained: every asset lives under /static/apps/assets/ so this page can move to its own domain. -->
+<link rel="icon" href="/static/apps/assets/favicon.ico" sizes="any" />
+<title>Apps by Dr. Gaurav S Gupta · Eralight Limited</title>
+<meta name="description" content="RadInsights, CT Dent Assistant, Leela-SR, Notegral, Moonshot and PDF Helper: practical software for radiologists, researchers, students and everyday work, from Eralight Limited." />
+<style>
+  :root{
+    --bg:#0f1418; --surface:#161d23; --surface2:#1f2830; --sep:#2b353d;
+    --text:#ffffff; --muted:#9aa6b1; --accent:#5ac8fa; --green:#30d158; --radius:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:radial-gradient(1200px 600px at 50% -10%,#1b2530 0%,var(--bg) 55%);
+       color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+  header{padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+         position:sticky;top:0;z-index:50;background:rgba(15,20,24,.86);backdrop-filter:blur(12px);
+         -webkit-backdrop-filter:blur(12px);box-shadow:0 0 0 100vmax rgba(15,20,24,.86);clip-path:inset(0 -100vmax);
+         border-bottom:1px solid var(--sep)}
+  section{scroll-margin-top:84px}
+  .brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
+  .brand span{color:var(--muted);font-weight:500}
+  nav a{color:var(--muted);text-decoration:none;margin-left:20px;font-size:14px}
+  nav a:hover{color:var(--text)}
+  @media (max-width:640px){nav a{margin:0 14px 0 0}}
+
+  .hero{padding:64px 0 24px;text-align:center}
+  h1{font-size:clamp(32px,5.6vw,52px);line-height:1.1;letter-spacing:-.02em;margin-bottom:18px}
+  h1 span{background:linear-gradient(90deg,#5ac8fa,#30d158);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:clamp(16px,2.4vw,19px);color:var(--muted);max-width:700px;margin:0 auto}
+
+  .group{margin:56px 0 0}
+  .group h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:16px;
+            display:flex;align-items:center;gap:10px}
+  .group h2::after{content:"";flex:1;height:1px;background:var(--sep)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+
+  .app{background:var(--tint);border:1px solid var(--bd);border-radius:var(--radius);padding:24px;
+       display:flex;flex-direction:column;transition:transform .15s ease,box-shadow .2s ease}
+  .app:hover{transform:translateY(-3px);box-shadow:0 18px 40px rgba(0,0,0,.35)}
+  .top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+  .icon{width:56px;height:56px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid var(--bd);
+        display:grid;place-items:center;overflow:hidden;flex:none}
+  .icon img{width:100%;height:100%;object-fit:contain;padding:7px}
+  .app h3{font-size:19px;line-height:1.2}
+  .tagline{color:var(--ac2);font-size:13.5px;font-weight:600}
+  .app p{color:var(--muted);font-size:14.5px;margin-bottom:16px}
+  .badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+  .badge{font-size:12px;color:var(--text);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);
+         border-radius:999px;padding:2px 10px}
+  .btn{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--ac);
+       color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 18px;border-radius:11px;
+       transition:background .18s ease}
+  .btn:hover{background:var(--ach)}
+
+  .about{margin:64px 0 0;background:var(--surface);border:1px solid var(--sep);border-radius:var(--radius);padding:28px}
+  .about h2{font-size:20px;margin-bottom:8px}
+  .about p{color:var(--muted);font-size:15px;max-width:800px}
+  .about p + p{margin-top:10px}
+  .about b{color:var(--text)}
+
+  footer{border-top:1px solid var(--sep);margin-top:56px;padding:28px 0 48px;color:var(--muted);font-size:13px;text-align:center}
+  footer a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">Eralight <span>Apps</span></div>
+    <nav>
+      <a href="#radiology">Radiology</a>
+      <a href="#research">Research &amp; study</a>
+      <a href="#everyday">Everyday</a>
+      <a href="#about">About</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <h1>Software built by a doctor, <span>for real everyday work</span></h1>
+    <p class="sub">Tools for radiologists, researchers, students and anyone who deals with documents,
+      from Dr. Gaurav S Gupta and Eralight Limited. Pick one and start.</p>
+  </section>
+
+  <section class="group" id="radiology">
+    <h2>Radiology</h2>
+    <div class="grid">
+      <div class="app" style="--ac:#e96304;--ach:#c75002;--ac2:#f0a46b;--tint:#16232b;--bd:#5E899E">
+        <div class="top">
+          <div class="icon"><img src="/static/apps/assets/radinsights-logo.png" alt="RadInsights logo"></div>
+          <div><h3>RadInsights</h3><div class="tagline">Your Radiology Companion</div></div>
+        </div>
+        <p>A case-based radiology platform: learn from cases, get reporting support, look up TNM
+          staging and prepare for exams, including the FRCR.</p>
+        <div class="badges"><span class="badge">Web app</span><span class="badge">Radiologists &amp; trainees</span></div>
+        <a class="btn" href="/" >Enter RadInsights</a>
+      </div>
+
+      <div class="app" style="--ac:#0a84ff;--ach:#0071e3;--ac2:#7cb9ff;--tint:#121e2b;--bd:#2f5f8f">
+        <div class="top">
+          <div class="icon"><img src="/static/apps/assets/ctdent-icon.png" alt="CT Dent Assistant logo"></div>
+          <div><h3>CT Dent Assistant</h3><div class="tagline">One-click worklist for CT Dent reporters</div></div>
+        </div>
+        <p>Sits next to the CT Dent portal, opens each scan in your own viewer with one click, and
+          keeps the record behind your month-end invoice. Patient data never leaves your computer.</p>
+        <div class="badges"><span class="badge">Windows</span><span class="badge">CT Dent reporters</span></div>
+        <a class="btn" href="/worklist-manager">Download</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="group" id="research">
+    <h2>Research &amp; study</h2>
+    <div class="grid">
+      <div class="app" style="--ac:#1a6b47;--ach:#2d9a6a;--ac2:#6fd3a0;--tint:#0f2e20;--bd:#2d9a6a">
+        <div class="top">
+          <div class="icon"><img src="/static/apps/assets/leela-logo.png" alt="Leela-SR logo"></div>
+          <div><h3>Leela-SR</h3><div class="tagline">Evidence Synthesis Platform</div></div>
+        </div>
+        <p>Run a systematic review from search to screening to data extraction, with AI helping at
+          every stage.</p>
+        <div class="badges"><span class="badge">Web app</span><span class="badge">Researchers</span></div>
+        <a class="btn" href="https://leela-sr.vercel.app/" target="_blank" rel="noopener">Open Leela-SR</a>
+      </div>
+
+      <div class="app" style="--ac:#0e7490;--ach:#279fb4;--ac2:#7fd3e3;--tint:#0c2e38;--bd:#279fb4">
+        <div class="top">
+          <div class="icon"><img src="/static/apps/assets/notegral-logo.png" alt="Notegral logo"></div>
+          <div><h3>Notegral</h3><div class="tagline">Know Your Notes</div></div>
+        </div>
+        <p>Bring notes from NotebookLM, ChatGPT or anywhere else into one place, then revise them as
+          flashcards, quizzes and mind maps.</p>
+        <div class="badges"><span class="badge">Web app</span><span class="badge">Students</span></div>
+        <a class="btn" href="https://notegral.xyz" target="_blank" rel="noopener">Open Notegral</a>
+      </div>
+
+      <div class="app" style="--ac:#DA7756;--ach:#C4623F;--ac2:#f0a98f;--tint:#2a1a13;--bd:#DA7756">
+        <div class="top">
+          <div class="icon"><img src="/static/apps/assets/moonshot-logo.png" alt="Moonshot logo"></div>
+          <div><h3>Moonshot</h3><div class="tagline">AI Presentations &amp; Papers</div></div>
+        </div>
+        <p>Turn your topic or your work into an academic presentation or document, ready to open in
+          PowerPoint or Word.</p>
+        <div class="badges"><span class="badge">Web app</span><span class="badge">Academics &amp; teachers</span></div>
+        <a class="btn" href="https://moonshot-app.vercel.app/" target="_blank" rel="noopener">Launch Moonshot</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="group" id="everyday">
+    <h2>Everyday</h2>
+    <div class="grid">
+      <div class="app" style="--ac:#ff5a4e;--ach:#e2463b;--ac2:#ff9a8f;--tint:#2a1715;--bd:#a8443c">
+        <div class="top">
+          <div class="icon"><img src="/static/apps/assets/pdf-helper-icon.svg" alt="PDF Helper logo"></div>
+          <div><h3>PDF Helper</h3><div class="tagline">Combine &amp; compress PDFs with a right-click</div></div>
+        </div>
+        <p>Join PDFs into one file, or shrink them to the size an upload form asks for, straight from
+          File Explorer. Works offline, so your documents stay private.</p>
+        <div class="badges"><span class="badge">Windows</span><span class="badge">Everyone</span></div>
+        <a class="btn" href="/pdf-helper">Download</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="about" id="about">
+    <h2>About</h2>
+    <p>These apps are built by <b>Dr. Gaurav S Gupta</b> and published by <b>Eralight Limited</b>.</p>
+    <p>Questions, feedback or business licences:
+      <a href="mailto:contact@radinsights.xyz" style="color:var(--accent);text-decoration:none">contact@radinsights.xyz</a></p>
+  </section>
+
+  <footer>
+    © 2026 Eralight Limited. All rights reserved. ·
+    <a href="mailto:contact@radinsights.xyz">contact@radinsights.xyz</a>
+  </footer>
+</div>
+</body>
+</html>
