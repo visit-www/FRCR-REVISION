@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/static/pdf-helper/assets/pdf-helper-icon.svg" type="image/svg+xml" />
+<title>PDF Helper - Combine and compress PDFs with a right-click</title>
+<meta name="description" content="A small Windows app: right-click your PDFs to combine them into one, or shrink them to the exact size an upload form asks for. Works offline - your files never leave your computer." />
+<style>
+  :root{
+    --bg:#0f1418; --surface:#161d23; --surface2:#1f2830; --sep:#2b353d;
+    --text:#ffffff; --muted:#9aa6b1; --accent:#ff5a4e; --accent2:#e2463b;
+    --green:#30d158; --amber:#ff9f0a; --blue:#0a84ff; --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:radial-gradient(1200px 600px at 50% -10%,#2a1c1b 0%,var(--bg) 55%);
+       color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1000px;margin:0 auto;padding:0 24px}
+  header{padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;
+         flex-wrap:wrap;position:sticky;top:0;z-index:50;
+         background:rgba(15,20,24,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+         box-shadow:0 0 0 100vmax rgba(15,20,24,.86);clip-path:inset(0 -100vmax);
+         border-bottom:1px solid var(--sep)}
+  section,details{scroll-margin-top:84px}
+  @media (max-width:640px){nav a{margin:0 14px 0 0}}
+  .brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:18px}
+  .brand img{width:34px;height:34px;border-radius:9px;display:block}
+  nav a{color:var(--muted);text-decoration:none;margin-left:20px;font-size:14px}
+  nav a:hover{color:var(--text)}
+
+  .hero{padding:56px 0 8px;text-align:center}
+  .heroicon{width:88px;height:88px;margin:0 auto 20px;display:block;border-radius:22px;
+       filter:drop-shadow(0 10px 30px rgba(255,90,78,.3))}
+  .pill{display:inline-block;padding:6px 14px;border:1px solid var(--sep);border-radius:999px;
+       color:var(--muted);font-size:13px;margin-bottom:22px}
+  .pill b{color:var(--green);font-weight:600}
+  h1{font-size:clamp(32px,6vw,54px);line-height:1.1;letter-spacing:-.02em;margin-bottom:18px}
+  h1 span{background:linear-gradient(90deg,#ff9a8f,#ff5a4e);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:clamp(16px,2.5vw,20px);color:var(--muted);max-width:680px;margin:0 auto 34px}
+
+  .dl{background:var(--surface);border:1px solid var(--sep);border-radius:20px;
+      padding:30px 28px 26px;max-width:560px;margin:0 auto;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  .cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;background:var(--accent);color:#fff;
+       text-decoration:none;font-weight:700;font-size:17px;padding:16px 30px;border-radius:12px;width:100%;
+       transition:transform .12s ease,background .2s ease;box-shadow:0 10px 30px rgba(255,90,78,.35)}
+  .cta:hover{background:var(--accent2);transform:translateY(-1px)}
+  .filemeta{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;margin-top:16px;color:var(--muted);font-size:13px}
+  .filemeta code{background:var(--surface2);border:1px solid var(--sep);border-radius:6px;padding:1px 7px;font-size:12.5px;color:var(--text)}
+  .after{margin-top:20px;padding-top:18px;border-top:1px solid var(--sep);text-align:left}
+  .after h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:10px}
+  .after li{list-style:none;color:var(--muted);font-size:14px;padding-left:24px;position:relative;margin-top:8px}
+  .after li::before{content:"✓";color:var(--green);position:absolute;left:0;font-weight:700}
+  .after li b{color:var(--text);font-weight:600}
+  .smartscreen{margin-top:18px;border-left:3px solid var(--amber);background:var(--surface2);
+       border-radius:10px;padding:13px 15px;color:var(--muted);font-size:13.5px;text-align:left}
+  .smartscreen b{color:var(--amber)}
+  .privacystrip{margin-top:14px;background:rgba(48,209,88,.08);border:1px solid rgba(48,209,88,.35);
+       border-radius:10px;padding:12px 15px;color:var(--muted);font-size:13.5px;text-align:left}
+  .privacystrip b{color:var(--text)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:56px 0 48px}
+  .card{background:var(--surface);border:1px solid var(--sep);border-radius:var(--radius);padding:22px}
+  .card h3{font-size:16px;margin-bottom:8px;display:flex;align-items:center;gap:9px}
+  .card p{color:var(--muted);font-size:14px}
+  .ico{width:30px;height:30px;border-radius:8px;background:var(--surface2);display:grid;place-items:center;font-size:15px}
+
+  .steps{margin:48px 0}
+  .steps h2,.names h2,.req h2,.faq h2,.apps h2{font-size:20px;margin-bottom:6px}
+  .lead{color:var(--muted);font-size:14px;margin-bottom:18px}
+  .steps ol{list-style:none;counter-reset:s}
+  .steps li{counter-increment:s;position:relative;padding:14px 0 14px 46px;border-bottom:1px solid var(--sep);color:var(--muted);font-size:14px}
+  .steps li:last-child{border-bottom:0}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:13px;width:28px;height:28px;border-radius:8px;
+       background:var(--surface2);color:var(--text);display:grid;place-items:center;font-size:13px;font-weight:700}
+  .steps li b{color:var(--text);font-weight:600}
+
+  .names{background:var(--surface);border:1px solid var(--sep);border-radius:var(--radius);padding:26px;margin:20px 0 48px}
+  .names table{width:100%;border-collapse:collapse;font-size:14px}
+  .names th{color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--sep)}
+  .names td{padding:10px;border-bottom:1px solid var(--sep);color:var(--muted)}
+  .names tr:last-child td{border-bottom:0}
+  .names td b{color:var(--text)}
+  .names code{background:var(--surface2);border:1px solid var(--sep);border-radius:6px;padding:1px 7px;font-size:12.5px;color:var(--text)}
+
+  .req{background:var(--surface);border:1px solid var(--sep);border-radius:var(--radius);padding:26px;margin:20px 0 48px}
+  .req ul{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .req li{color:var(--muted);font-size:14px;padding-left:22px;position:relative}
+  .req li::before{content:"✓";color:var(--green);position:absolute;left:0;font-weight:700}
+  .req li b{color:var(--text);font-weight:600}
+
+  .faq{margin:48px 0}
+  .faq details{background:var(--surface);border:1px solid var(--sep);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+  .faq details[open]{border-color:var(--accent)}
+  .faq summary{cursor:pointer;font-size:15px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px}
+  .faq summary::-webkit-details-marker{display:none}
+  .faq summary::before{content:"+";color:var(--accent);font-weight:700;font-size:17px;width:14px}
+  .faq details[open] summary::before{content:"−"}
+  .faq p{color:var(--muted);font-size:14px;margin-top:10px;padding-left:24px}
+
+  .whatsnew{background:var(--surface);border:1px solid var(--sep);border-left:3px solid var(--green);
+       border-radius:var(--radius);padding:22px 24px;margin:48px 0 0}
+  .whatsnew summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+  .whatsnew summary::-webkit-details-marker{display:none}
+  .whatsnew summary::after{content:"+";color:var(--green);font-size:20px;font-weight:700;margin-left:12px}
+  .whatsnew[open] summary::after{content:"–"}
+  .whatsnew h2{font-size:16px}
+  .whatsnew .tag{background:rgba(48,209,88,.14);color:var(--green);font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;margin-left:8px}
+  .whatsnew ul{margin-top:10px}
+  .whatsnew li{color:var(--muted);font-size:14px;list-style:none;padding-left:22px;position:relative;margin-top:7px}
+  .whatsnew li::before{content:"→";color:var(--green);position:absolute;left:0;font-weight:700}
+  .whatsnew li b{color:var(--text);font-weight:600}
+
+  .apps{margin:56px 0 40px}
+  .appgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px}
+  .appcard{background:var(--tint);border:1px solid var(--bd);border-radius:var(--radius);padding:24px 22px;
+       display:flex;flex-direction:column;transition:transform .15s ease,box-shadow .2s ease}
+  .appcard:hover{transform:translateY(-3px);box-shadow:0 18px 40px rgba(0,0,0,.35)}
+  .appicon{width:52px;height:52px;border-radius:13px;background:rgba(255,255,255,.06);border:1px solid var(--bd);
+       display:grid;place-items:center;margin-bottom:14px;overflow:hidden}
+  .appicon img{width:100%;height:100%;object-fit:contain;padding:7px}
+  .appcard h4{font-size:17px;margin-bottom:4px}
+  .appcard p{color:var(--muted);font-size:13.5px;margin-bottom:18px}
+  .appbtn{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;background:var(--ac);color:#fff;
+       text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px;transition:background .18s ease}
+  .appbtn:hover{background:var(--ach)}
+
+  footer{border-top:1px solid var(--sep);margin-top:40px;padding:28px 0 48px;color:var(--muted);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="/static/pdf-helper/assets/pdf-helper-icon.svg" alt="PDF Helper" width="34" height="34"> PDF Helper</div>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#how">How to use</a>
+      <a href="#faq">FAQ</a>
+      <a href="#download">Download</a>
+    </nav>
+  </header>
+
+  <section class="hero" id="download">
+    <img class="heroicon" src="/static/pdf-helper/assets/pdf-helper-icon.svg" alt="PDF Helper" width="88" height="88">
+    <div class="pill">Windows app · <b>v1.1.0</b></div>
+    <h1>Combine and compress PDFs <span>with a right-click</span></h1>
+    <p class="sub">Select your PDFs in File Explorer, right-click, choose <b>PDF Helper</b>. Join them into
+      one file, or shrink them to the exact size an upload form asks for. No website, no upload, no account.</p>
+
+    <div class="dl">
+      <!-- Always the newest release: every release MUST keep the asset name PdfHelper_Setup.exe -->
+      <a class="cta" href="https://github.com/visit-www/pdf-helper/releases/latest/download/PdfHelper_Setup.exe">
+        ⬇ Download for Windows
+      </a>
+      <div class="filemeta">
+        <span><code>PdfHelper_Setup.exe</code></span>
+        <span>~18 MB</span>
+        <span>Windows 10 / 11 · 64-bit</span>
+      </div>
+      <div class="after">
+        <h3>What to expect</h3>
+        <ul>
+          <li><b>No admin rights needed.</b> It installs just for you, in a few seconds.</li>
+          <li><b>Nothing new to open.</b> It lives in your right-click menu for PDF files.</li>
+          <li><b>Easy to remove</b> from Settings → Apps, like any other app.</li>
+        </ul>
+      </div>
+      <p class="smartscreen">
+        <b>Windows may warn you that the installer is unsigned.</b> That is expected. Choose
+        <b>More info</b>, then <b>Run anyway</b>.
+      </p>
+      <p class="privacystrip">
+        🛡 <b>Your documents never leave your computer.</b> Everything happens on your PC - nothing
+        is uploaded, so passports, bank statements and medical letters stay private.
+      </p>
+    </div>
+  </section>
+
+  <section class="grid" id="features">
+    <div class="card"><h3><span class="ico">📎</span> Combine</h3><p>Select several PDFs and join them into one file, in the order you choose.</p></div>
+    <div class="card"><h3><span class="ico">🎯</span> Compress to a size</h3><p>Type the size you need - "under 1 MB", "200 KB" - and it makes the file fit under it, keeping as much quality as it can.</p></div>
+    <div class="card"><h3><span class="ico">🖱️</span> Right where you are</h3><p>Works from File Explorer, in any folder, including OneDrive.</p></div>
+    <div class="card"><h3><span class="ico">📄</span> Originals untouched</h3><p>New files are saved next to the originals. Nothing is ever overwritten.</p></div>
+    <div class="card"><h3><span class="ico">🔖</span> Keeps what matters</h3><p>Text stays searchable; bookmarks, links and form fields survive a combine.</p></div>
+    <div class="card"><h3><span class="ico">🛡</span> Offline and private</h3><p>No internet needed, no account, no tracking. Your files stay on your PC.</p></div>
+  </section>
+
+  <section class="steps" id="how">
+    <h2>How to use it</h2>
+    <p class="lead">Three clicks, every time.</p>
+    <ol>
+      <li><b>Select one or more PDFs</b> in File Explorer and right-click them.</li>
+      <li><b>Choose PDF Helper.</b> On Windows 11 it is under <b>Show more options</b> at the bottom of the menu.</li>
+      <li><b>Tick what you want</b> - Combine (when you picked more than one file), Compress, or both. For
+        Compress, type the size you need. Use ▲ / ▼ to set the page order.</li>
+      <li><b>Press Run.</b> The new file appears in the same folder, and PDF Helper offers to open that folder for you.</li>
+    </ol>
+  </section>
+
+  <section class="names">
+    <h2>Where your new files go</h2>
+    <p class="lead">Always the same folder as the originals, with a clear name.</p>
+    <table>
+      <tr><th>You chose</th><th>New file</th></tr>
+      <tr><td><b>Compress</b></td><td><code>compressed_report.pdf</code> - one for each file you selected</td></tr>
+      <tr><td><b>Combine</b></td><td><code>fused_report.pdf</code> - named after the first file</td></tr>
+      <tr><td><b>Combine + Compress</b></td><td><code>fused-compressed_report.pdf</code></td></tr>
+    </table>
+  </section>
+
+  <section class="req">
+    <h2>What you need</h2>
+    <ul>
+      <li><b>Windows 10 or 11</b> (64-bit)</li>
+      <li><b>About 40 MB</b> of disk space</li>
+      <li><b>Nothing else</b> - no Acrobat, no internet connection</li>
+    </ul>
+  </section>
+
+  <section class="faq" id="faq">
+    <h2>Questions</h2>
+    <p class="lead">The short answers.</p>
+    <details><summary>I can't see PDF Helper when I right-click.</summary>
+      <p>On Windows 11, click <b>Show more options</b> at the bottom of the menu (or hold Shift while you
+        right-click). Windows 11 keeps added apps there. Make sure you right-clicked a PDF file.</p></details>
+    <details><summary>Why couldn't it reach the size I asked for?</summary>
+      <p>PDF Helper makes files smaller by reducing the photos and scans inside them. A PDF that is mostly
+        text has little to reduce, so it may not get much smaller. It always saves the smallest version it
+        can and tells you when the target was not reached.</p></details>
+    <details><summary>Will the compressed file still be readable?</summary>
+      <p>Yes. It picks the best quality that fits your size, and text stays sharp and searchable. Very small
+        targets on photo-heavy files will look softer - that is the trade-off for the size.</p></details>
+    <details><summary>Does it upload my files anywhere?</summary>
+      <p>No. Everything happens on your computer. There is no server, no account and no tracking.</p></details>
+    <details><summary>Does it change my original PDFs?</summary>
+      <p>Never. It always writes a new file next to the original. If a file with that name already
+        exists it adds a number, e.g. <code>compressed_report (2).pdf</code>.</p></details>
+    <details><summary>Is there a Mac version?</summary>
+      <p>Not yet - PDF Helper is Windows-only for now.</p></details>
+    <details><summary>How do I uninstall it?</summary>
+      <p>Settings → Apps → Installed apps → PDF Helper → Uninstall. The right-click entry goes with it.</p></details>
+  </section>
+
+  <details class="whatsnew" id="history">
+    <summary><h2>Version history <span class="tag">v1.1.0</span></h2></summary>
+    <ul>
+      <li><b>New in 1.1.0 — a faster, sharper engine.</b> Compressing scans and photos is now 3–6 times
+        faster. Scanned black-and-white documents compress cleanly (1.0.0 could garble them), combined
+        PDFs keep their bookmarks, links and form fields, and the download is about a third smaller.</li>
+      <li><b>1.0.0 — first release.</b> Combine and compress PDFs from the right-click menu.</li>
+    </ul>
+  </details>
+
+  <section class="apps" id="more">
+    <h2>More from the same developer</h2>
+    <p class="lead">PDF Helper is built by Dr. Gaurav S Gupta (Eralight Limited). Do have a look at these:</p>
+    <div class="appgrid">
+      <div class="appcard" style="--ac:#1a6b47;--ach:#2d9a6a;--tint:#0f2e20;--bd:#2d9a6a">
+        <div class="appicon"><img src="/static/worklist-manager/assets/leela-logo.png" alt="Leela-SR"></div>
+        <h4>Leela-SR</h4><p>Evidence Synthesis Platform</p>
+        <a class="appbtn" href="https://leela-sr.vercel.app/" target="_blank" rel="noopener">Open Leela-SR</a>
+      </div>
+      <div class="appcard" style="--ac:#DA7756;--ach:#C4623F;--tint:#2a1a13;--bd:#DA7756">
+        <div class="appicon"><img src="/static/worklist-manager/assets/moonshot-logo.png" alt="Moonshot"></div>
+        <h4>Moonshot</h4><p>AI Presentations &amp; Papers</p>
+        <a class="appbtn" href="https://moonshot-app.vercel.app/" target="_blank" rel="noopener">Launch Moonshot</a>
+      </div>
+      <div class="appcard" style="--ac:#e96304;--ach:#c75002;--tint:#16232b;--bd:#5E899E">
+        <div class="appicon"><img src="/static/worklist-manager/assets/radinsights-logo.png" alt="RadInsights"></div>
+        <h4>RadInsights</h4><p>Your Radiology Companion</p>
+        <a class="appbtn" href="https://www.radinsights.xyz" target="_blank" rel="noopener">Enter RadInsights</a>
+      </div>
+      <div class="appcard" style="--ac:#0e7490;--ach:#279fb4;--tint:#0c2e38;--bd:#279fb4">
+        <div class="appicon"><img src="/static/worklist-manager/assets/notegral-logo.png" alt="Notegral"></div>
+        <h4>Notegral</h4><p>Know Your Notes</p>
+        <a class="appbtn" href="https://notegral.xyz" target="_blank" rel="noopener">Open Notegral</a>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Developed by <strong>Dr. Gaurav S Gupta</strong> • Eralight Limited •
+    <a href="mailto:contact@radinsights.xyz" style="color:var(--accent)">contact@radinsights.xyz</a> •
+    © Eralight Limited. All rights reserved.
+  </footer>
+</div>
+<script>
+  function openHistory(){ if (location.hash === '#history') { var d = document.getElementById('history'); if (d) d.open = true; } }
+  window.addEventListener('hashchange', openHistory); openHistory();
+</script>
+</body>
+</html>

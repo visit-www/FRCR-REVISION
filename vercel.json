@@ -42,6 +42,14 @@
       "destination": "/static/worklist-manager/index.html"
     },
     {
+      "source": "/pdf-helper",
+      "destination": "/static/pdf-helper/index.html"
+    },
+    {
+      "source": "/pdf-helper/",
+      "destination": "/static/pdf-helper/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/api/index.py"
     }
